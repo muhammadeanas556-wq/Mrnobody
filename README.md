@@ -17,17 +17,18 @@ Your Supabase project: `https://wzreyqbjlxpzmchxwafq.supabase.co`
 ### 1. Supabase database
 1. Open your project → **SQL Editor → New query**. Paste everything from `supabase/schema.sql` and click **Run**.
 2. New query again: paste everything from `supabase/002_tasks_reports_storage.sql` and click **Run**. This adds social accounts, tasks & reminders, saved reports, the uploaded-files register and the 4 private Storage buckets with their access rules.
-   Both files are safe to run again; they never delete data.
-3. Open **Authentication → Users → Add user → Create new user**. Enter *your* admin email and password, and tick **Auto Confirm User**.
-4. Back in **SQL Editor**, run this with your own email and name:
+3. New query again: paste everything from `supabase/003_multi_project_logins.sql` and click **Run**. This lets one client login (one email + password) see several projects. Existing client logins are moved over automatically.
+   All three files are safe to run again. If you ever re-run `schema.sql` or `002`, run `003` again afterwards.
+4. Open **Authentication → Users → Add user → Create new user**. Enter *your* admin email and password, and tick **Auto Confirm User**.
+5. Back in **SQL Editor**, run this with your own email and name:
    ```sql
    select public.make_admin('you@example.com', 'Muhammad Anas');
    ```
-5. **Authentication → Providers → Email:** turn **off** "Allow new users to sign up". You create client logins from inside the CRM.
-6. **Authentication → URL Configuration** (needed for password-reset emails):
+6. **Authentication → Providers → Email:** turn **off** "Allow new users to sign up". You create client logins from inside the CRM.
+7. **Authentication → URL Configuration** (needed for password-reset emails):
    - **Site URL:** your Vercel address, e.g. `https://ma-social-crm.vercel.app`
    - **Redirect URLs:** add `https://ma-social-crm.vercel.app/**` (and your own domain later, if you add one).
-7. Optional but recommended: **Authentication → Emails → SMTP Settings**. Supabase's built-in email sender only sends a few emails per hour. Add your own SMTP (Gmail / Brevo / Resend) so reset emails always arrive.
+8. Optional but recommended: **Authentication → Emails → SMTP Settings**. Supabase's built-in email sender only sends a few emails per hour. Add your own SMTP (Gmail / Brevo / Resend) so reset emails always arrive.
 
 ### 2. GitHub
 Replace the changed files listed in **CHANGES.md** (or upload the whole project to a **private** repository). Commit.
@@ -51,7 +52,7 @@ Never upload a `.env` file containing a secret key.
 ### 4. Check the database connection
 1. Open `https://YOUR-SITE.vercel.app/api/config`. You should see `"configured":true` and `"adminApi":true`. It must **never** show an `sb_secret_` value.
 2. Open the site. The login box asks for **Email** (not "Email or username") and shows **Forgot your password?**. In the sidebar footer: "Connected to your database." (Demo mode would say otherwise.)
-3. Sign in with the admin email from step 1.3. Add a test activity with a screenshot, then:
+3. Sign in with the admin email from step 1.4. Add a test activity with a screenshot, then:
    - Supabase → **Table Editor → daily_activities**: the row is there.
    - **Storage → post-images → <client id> → <platform>**: the screenshot is there.
    - Refresh the browser, open the site on your phone: the record is still there.
@@ -62,7 +63,7 @@ Never upload a `.env` file containing a secret key.
 | Task | Where |
 |---|---|
 | Add / edit / delete a client, with logo and platforms | Sidebar → **Add Client** |
-| Create a client login; change a client's **email & password**; choose visible platforms; activate/deactivate | Sidebar → **Client Access** → *Email & password* |
+| Create a client login with **one or more projects**; change its **email & password**; add / remove projects; choose visible platforms per project; activate/deactivate | Sidebar → **Client Access** → *Create client login* / *Edit login* |
 | Change **your own** admin email & password | Profile (top right) → **Change email & password** |
 | Record daily work | **Add Daily Activity** (on phones, the blue button) |
 | Reach, views, followers, etc. | Dashboard → **Performance** tab, or inside a client/platform |
@@ -86,7 +87,7 @@ When you change the app icon, the version number goes up (`/api/icon?v=N`, `/api
 - Password reset: **Forgot your password?** on the login screen sends a Supabase reset email. The link opens the CRM and asks for a new password.
 - Row Level Security in the database:
   - **Admin:** full access.
-  - **Client:** read-only access to their own client record, and only to the platforms you enabled.
+  - **Client:** one login (one email + password) can be given any number of projects. Read-only access to those projects only, and only to the platforms you enabled for each project. A project that isn't assigned to the login is never returned by the database.
   - **Deactivated client:** sees nothing and is also blocked from signing in.
   - **Audit log:** can be added to and read, never edited or deleted.
   - **Storage:** all 4 buckets are private. The admin has full access. A client can only open files in their own folder, and post images / reports only for the platforms you enabled. Files open through signed links that expire after 1 hour.
@@ -106,6 +107,7 @@ api/_supa.js            shared helpers (not an endpoint)
 icons/                  default icons (used until you upload your own)
 supabase/schema.sql     tables, security rules, make_admin()
 supabase/002_tasks_reports_storage.sql   social accounts, tasks, reports, files, Storage buckets + rules
+supabase/003_multi_project_logins.sql    one client login → many projects (client_logins, client_login_projects + rules)
 ```
 
 ## Notes and limits

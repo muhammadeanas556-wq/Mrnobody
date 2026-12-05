@@ -363,6 +363,28 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .welcome img{width:64px;height:64px;border-radius:10px;object-fit:contain;background:#fff;flex:none}
 .welcome h2{font-size:clamp(20px,2.6vw,26px);font-weight:600}.welcome p{margin:4px 0 0;opacity:.85}.welcome .w{flex:1;min-width:200px}
 .welcome select{background-color:#fff;color:var(--ink);width:auto;min-width:180px}
+@media(max-width:560px){.welcome{padding:18px;gap:14px}.welcome img{width:52px;height:52px}.welcome select{width:100%;min-width:0}}
+/* multi-project client logins */
+.projbar{margin:0 0 14px}.projbar .pl{display:block;font-size:13px;font-weight:600;color:var(--ink2);margin-bottom:8px}
+.projs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding:2px}.projs::-webkit-scrollbar{display:none}
+.projs button{flex:none;scroll-snap-align:start;display:flex;align-items:center;gap:8px;min-height:44px;max-width:260px;padding:6px 14px 6px 6px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--ink2);cursor:pointer}
+.projs button img{width:30px;height:30px;border-radius:8px;object-fit:contain;background:#f3f4f7;flex:none}
+.projs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.projs button.on{border-color:var(--acc);background:var(--accs);color:var(--acc2);box-shadow:inset 0 0 0 1px var(--acc)}
+@media(min-width:900px){.projs{flex-wrap:wrap;overflow:visible}}
+.xtools{display:flex;align-items:center;gap:12px;margin:2px 0 8px}.xtools .sp{flex:1}
+.xsrch{width:100%;margin-bottom:8px}
+.xproj{display:flex;flex-direction:column;gap:8px}
+.xpr{border:1px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;transition:border-color .15s,background .15s}
+.xpr.on{border-color:var(--acc);background:#f8f9ff}
+.xpr .xph{padding:8px 0}
+.xlg{width:34px;height:34px;border-radius:8px;object-fit:contain;background:#f3f4f7;flex:none}
+.xn{display:flex;flex-direction:column;min-width:0}.xn b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xn small{font-size:12px;color:var(--mut);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xpp{border-top:1px solid var(--line2);padding:0 0 2px 10px}.xpp .prow:last-child{border-bottom:0}
+.lem{font-weight:600;word-break:break-all}
+.lprj{display:flex;flex-direction:column;gap:8px}
+.lpr{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+@media(min-width:641px){.acct td.tact{display:table-cell;text-align:right;white-space:nowrap}.acct td.tact>*{vertical-align:middle;margin-left:2px}}
 .ro{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16);margin-top:8px}
 </style>
 <div id="portal" hidden></div>
@@ -458,28 +480,28 @@ function seed(){
  for(const c of clients)for(const p of c.platforms){let fol=Math.round(BASE[p][0]*CS[c.id]*(1.5+R()));
   ['2026-06','2026-07','2026-08','2026-09','2026-10','2026-11'].forEach((k,i)=>{const[a,b]=monthR(k);const reach=Math.round(BASE[p][0]*CS[c.id]*(1+i*.07)*(.85+R()*.3)*4),views=Math.round(reach*BASE[p][1]*(.9+R()*.2)),nf=Math.round(reach*(.008+R()*.006)),likes=Math.round(reach*(.035+R()*.02)),comments=Math.round(likes*(.06+R()*.05)),shares=Math.round(likes*(.08+R()*.08));fol+=nf;mets.push({id:uid('m'),clientId:c.id,platform:p,kind:'period',from:a,to:b,reach,views,newFollowers:nf,followersTotal:fol,likes,comments,shares,er:+((likes+comments+shares)/reach*100).toFixed(2),notes:'Monthly totals from platform insights',createdAt:+pd(b)+864e5,by})});
   for(let d='2026-12-01';d<T;d=addD(d,1)){const reach=Math.round(BASE[p][0]*CS[c.id]*1.45*(.8+R()*.4)*4/30),views=Math.round(reach*BASE[p][1]),nf=Math.round(reach*.011),likes=Math.round(reach*.045),comments=Math.round(likes*.08),shares=Math.round(likes*.11);fol+=nf;mets.push({id:uid('m'),clientId:c.id,platform:p,kind:'daily',from:d,to:d,reach,views,newFollowers:nf,followersTotal:fol,likes,comments,shares,er:+((likes+comments+shares)/reach*100).toFixed(2),notes:'',createdAt:+pd(d)+20*36e5,by})}}
- const access=[{clientId:'c1',username:'sajjad@demo.com',pass:hashPw('client123'),platforms:['facebook','instagram'],active:true,createdAt:+pd('2026-06-02')},{clientId:'c2',username:'mentors@demo.com',pass:hashPw('client123'),platforms:['facebook','instagram','tiktok'],active:true,createdAt:+pd('2026-06-05')},{clientId:'c4',username:'nexa@demo.com',pass:hashPw('client123'),platforms:['linkedin'],active:false,createdAt:+pd('2026-07-01')}];
+ const access=[{id:'x1',username:'sajjad@demo.com',pass:hashPw('client123'),active:true,createdAt:+pd('2026-06-02'),projects:[{clientId:'c1',platforms:['facebook','instagram']}]},{id:'x2',username:'mentors@demo.com',pass:hashPw('client123'),active:true,createdAt:+pd('2026-06-05'),projects:[{clientId:'c2',platforms:['facebook','instagram','tiktok']},{clientId:'c3',platforms:['instagram','tiktok']}]},{id:'x3',username:'nexa@demo.com',pass:hashPw('client123'),active:false,createdAt:+pd('2026-07-01'),projects:[{clientId:'c4',platforms:['linkedin']}]}];
  const logs=[];
  clients.forEach(c=>logs.push({id:uid('l'),ts:c.createdAt,admin:by,action:'Created',entity:'Client',clientId:c.id,platform:'',details:c.name}));
- access.forEach(a=>logs.push({id:uid('l'),ts:a.createdAt,admin:by,action:'Created',entity:'Client access',clientId:a.clientId,platform:'',details:a.username}));
+ access.forEach(a=>logs.push({id:uid('l'),ts:a.createdAt,admin:by,action:'Created',entity:'Client access',clientId:a.projects[0].clientId,platform:'',details:a.username}));
  acts.slice().sort((a,b)=>b.createdAt-a.createdAt).slice(0,40).forEach(a=>logs.push({id:uid('l'),ts:a.createdAt+6e4,admin:by,action:'Added',entity:'Daily activity',clientId:a.clientId,platform:a.platform,details:`${a.qty} × ${tn(a.type,a.platform)} on ${dLabel(a.date)}`}));
  const e1=acts[acts.length-12];logs.push({id:uid('l'),ts:e1.createdAt+36e5,admin:by,action:'Edited',entity:'Daily activity',clientId:e1.clientId,platform:e1.platform,details:`Quantity changed 1 → ${e1.qty} (${tn(e1.type,e1.platform)}, ${dLabel(e1.date)})`});
  logs.push({id:uid('l'),ts:e1.createdAt+72e5,admin:by,action:'Deleted',entity:'Daily activity',clientId:'c3',platform:'instagram',details:'1 × Story on '+dLabel(e1.date)+' (entered twice by mistake)'});
  return{v:1,settings:{crmName:'MA Social CRM',adminName:'Muhammad Anas',adminUser:'admin',adminPass:hashPw('admin123'),avatar:null,logo:null,icon:null,iconVersion:1},clients,acts,mets,access,logs};
 }
-function load(){try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}if(!S||!S.settings||!Array.isArray(S.acts)){S=seed();save()}try{SES=JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){SES=null}}
+function load(){try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}if(!S||!S.settings||!Array.isArray(S.acts)){S=seed();save()}if(S.access&&S.access.some(a=>!a.projects)){S.access=normAccess(S.access);save()}try{SES=JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){SES=null}}
 function save(){if(MODE==='cloud')return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Browser storage is full — try smaller images.','bad')}}
 /* ---- cloud (Supabase) mode: used automatically when /api/config returns keys (Vercel); otherwise demo mode with browser storage ---- */
 let MODE='demo',SB=null,ME=null,CFG=null;
-const TBL={acts:'daily_activities',mets:'performance_metrics',clients:'clients',access:'client_access',logs:'activity_logs'};
+const TBL={acts:'daily_activities',mets:'performance_metrics',clients:'clients',access:'client_logins',logs:'activity_logs'};
 const KO={desc:'description',by:'created_by',from:'period_from',to:'period_to'},KI=Object.fromEntries(Object.entries(KO).map(([a,b])=>[b,a]));
 const SKIP=['pass','proof','proofPath','proofExp'];
 const toRow=o=>{const r={};for(const k in o){if(SKIP.includes(k)||o[k]===undefined)continue;r[KO[k]||k.replace(/[A-Z]/g,m=>'_'+m.toLowerCase())]=o[k]}return r};
 const fromRow=r=>{const o={};for(const k in r)o[KI[k]||k.replace(/_([a-z])/g,(m,c)=>c.toUpperCase())]=r[k];return o};
 const DB={
  async ins(t,rows){const{error}=await SB.from(TBL[t]).insert((Array.isArray(rows)?rows:[rows]).map(toRow));if(error)throw error},
- async upd(t,o){const key=t==='access'?['client_id',o.clientId]:['id',o.id];const{error}=await SB.from(TBL[t]).update(toRow(o)).eq(key[0],key[1]);if(error)throw error},
- async del(t,id){const{error}=await SB.from(TBL[t]).delete().eq(t==='access'?'client_id':'id',id);if(error)throw error},
+ async upd(t,o){const{error}=await SB.from(TBL[t]).update(toRow(o)).eq('id',o.id);if(error)throw error},
+ async del(t,id){const{error}=await SB.from(TBL[t]).delete().eq('id',id);if(error)throw error},
  async proofs(ids,img,at){const old=await proofPaths(ids);
   if(img){let path=null;if(at&&/^data:image\//.test(img)){try{path=await uploadProof(img,at.clientId,at.platform,ids[0])}catch(e){console.warn('Storage upload failed, keeping the image in the database instead:',e)}}
    const{error}=await SB.from('activity_proofs').upsert(ids.map(id=>path?{activity_id:id,image:null,storage_path:path}:{activity_id:id,image:img}));if(error){if(path)await SB.storage.from(PB).remove([path]).catch(()=>{});throw error}}
@@ -520,15 +542,22 @@ async function fetchAll(table,order='id',asc=true,max=50000){let out=[];for(let 
 async function loadSettingsCloud(){const{data,error}=await SB.from('crm_settings').select('*').eq('id',1).maybeSingle();if(error||!data)return;const st=S.settings;Object.assign(st,{crmName:data.crm_name,logo:data.logo,icon:data.icon,iconPng:data.icon_png,iconVersion:data.icon_version})}
 function emptyS(){return{v:1,settings:{crmName:'MA Social CRM',adminName:'',adminUser:'',adminPass:'',avatar:null,logo:null,icon:null,iconVersion:1},clients:[],acts:[],mets:[],access:[],logs:[]}}
 async function loadCloud(){if(!ME)return;const st=S.settings;await loadSettingsCloud();Object.assign(st,{adminName:ME.name||'',avatar:ME.avatar||null,adminUser:ME.email});
- const[c,a,m,x,l]=await Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_access','client_id'),ME.role==='admin'?fetchAll('activity_logs','ts',false,3000):Promise.resolve([])]);
- S.clients=c.map(fromRow);S.acts=a.map(fromRow);S.mets=m.map(fromRow);S.access=x.map(fromRow);S.logs=l.map(fromRow);}
+ const[c,a,m,x,xp,l]=await Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_logins'),fetchAll('client_login_projects','login_id'),ME.role==='admin'?fetchAll('activity_logs','ts',false,3000):Promise.resolve([])]);
+ S.clients=c.map(fromRow);S.acts=a.map(fromRow);S.mets=m.map(fromRow);S.access=x.map(r=>loginFromRow(r,xp.filter(p=>p.login_id===r.id)));S.logs=l.map(fromRow);}
+/* ---- client logins: one email + password per login, any number of projects (= clients), each with its own visible platforms ---- */
+function loginFromRow(r,projects){return{id:r.id,userId:r.user_id,username:r.username,active:r.active,createdAt:r.created_at,projects:(projects||r.projects||[]).slice().sort((a,b)=>(a.created_at||0)-(b.created_at||0)).map(p=>({clientId:p.client_id,platforms:p.platforms||[]}))}}
+function normAccess(list){const out=[];for(const a of list||[]){if(a.projects){out.push(a);continue}const u=String(a.username||'').toLowerCase(),ex=out.find(x=>x.username.toLowerCase()===u);const pr={clientId:a.clientId,platforms:a.platforms||[]};if(ex)ex.projects.push(pr);else out.push({id:uid('x'),username:a.username,pass:a.pass,active:a.active!==false,createdAt:a.createdAt,projects:a.clientId?[pr]:[]})}return out}
+const loginById=id=>S.access.find(a=>a.id===id);
+const loginsFor=cid=>S.access.filter(a=>a.projects.some(p=>p.clientId===cid));
+/* projects a login can actually open: the project still exists and at least one platform is enabled */
+const loginProjects=a=>a?a.projects.filter(p=>{const c=cById(p.clientId);return c&&p.platforms.some(x=>c.platforms.includes(x))}):[];
 async function afterAuth(){const{data:{user}}=await SB.auth.getUser();if(!user){ME=null;return false}
  const{data:prof}=await SB.from('profiles').select('*').eq('id',user.id).maybeSingle();
  if(!prof){await SB.auth.signOut();throw new Error('This account has no access to the CRM.')}
  ME={id:user.id,email:user.email,role:prof.role,name:prof.name,avatar:prof.avatar};
- if(prof.role==='client'){const{data:acc}=await SB.from('client_access').select('*').eq('user_id',user.id).maybeSingle();if(!acc||!acc.active){await SB.auth.signOut();ME=null;throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
+ if(prof.role==='client'){const{data:acc}=await SB.from('client_logins').select('*').eq('user_id',user.id).maybeSingle();if(!acc||!acc.active){await SB.auth.signOut();ME=null;throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
  await loadCloud();
- SES=prof.role==='admin'?{role:'admin'}:{role:'client',clientId:S.access[0]&&S.access[0].clientId};return true}
+ if(prof.role==='admin')SES={role:'admin'};else{const acc=S.access.find(a=>a.userId===user.id)||S.access[0];SES={role:'client',loginId:acc&&acc.id,clientId:(loginProjects(acc)[0]||{}).clientId}}return true}
 function setSes(v){SES=v;if(MODE==='cloud'&&!(v&&v.preview)){try{localStorage.removeItem(SKEY)}catch(e){}return}try{v?localStorage.setItem(SKEY,JSON.stringify(v)):localStorage.removeItem(SKEY)}catch(e){}}
 const cById=id=>S.clients.find(c=>c.id===id);
 function log(action,entity,clientId,platform,details){const e={id:uid('l'),ts:Date.now(),admin:S.settings.adminName,action,entity,clientId:clientId||'',platform:platform||'',details:details||''};S.logs.push(e);if(MODE==='cloud')DB.ins('logs',e).catch(x=>console.warn('log',x))}
@@ -598,8 +627,7 @@ function showLogin(){$('#admin').hidden=true;$('#portal').hidden=true;const L=$(
    const a=S.access.find(x=>x.username.toLowerCase()===u.toLowerCase());
    if(!a||a.pass!==h){err.textContent='Incorrect email/username or password.';return}
    if(!a.active){err.textContent='Your access is currently deactivated. Please contact your account manager.';return}
-   if(!cById(a.clientId)){err.textContent='This account is no longer active.';return}
-   setSes({role:'client',clientId:a.clientId});UI.pm=ym(today());boot()},350)};
+   setSes({role:'client',loginId:a.id,clientId:(loginProjects(a)[0]||{}).clientId});UI.pm=ym(today());boot()},350)};
 }
 
 /* ================= admin shell & routing ================= */
@@ -635,7 +663,7 @@ function vOverview(){
  const hr=new Date().getHours(),greet=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
  return`<div class="hero"><div><h2>${greet}, ${esc(S.settings.adminName.split(' ')[0])}</h2><p>${dLong(today())} · ${S.clients.length} clients · ${fmt(S.acts.length)} daily records saved</p></div><span class="sp"></span>
  <div class="chipsel" role="group" aria-label="Statistics period">${[['all','All time'],['month','This month'],['30','Last 30 days'],['year','This year']].map(([k,l])=>`<button data-act="period" data-v="${k}" class="${UI.period===k?'on':''}">${l}</button>`).join('')}</div></div>
- <div class="stats">${statCard('Total clients',S.clients.length,'users','#2346d8',`${S.access.filter(a=>a.active).length} with portal access`)}${statCard('Total platforms',np,'layers','#0e7490',`connected across ${S.clients.length} clients`)}${statCard('Published posts',A.posts,'post','#2346d8','Image + carousel · '+pl)}${statCard('Reels',A.reels,'reel','#E1306C',pl)}${statCard('Videos',A.videos,'video','#D97706','Short, long & live · '+pl)}${statCard('Stories',A.stories,'story','#0d8a4e',pl)}${statCard('Total reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'From performance records · '+pl:'No performance records for '+pl)}${statCard('Total views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'From performance records · '+pl:'No performance records for '+pl)}</div>
+ <div class="stats">${statCard('Total clients',S.clients.length,'users','#2346d8',`${new Set(S.access.filter(a=>a.active).flatMap(a=>loginProjects(a).map(p=>p.clientId))).size} with portal access`)}${statCard('Total platforms',np,'layers','#0e7490',`connected across ${S.clients.length} clients`)}${statCard('Published posts',A.posts,'post','#2346d8','Image + carousel · '+pl)}${statCard('Reels',A.reels,'reel','#E1306C',pl)}${statCard('Videos',A.videos,'video','#D97706','Short, long & live · '+pl)}${statCard('Stories',A.stories,'story','#0d8a4e',pl)}${statCard('Total reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'From performance records · '+pl:'No performance records for '+pl)}${statCard('Total views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'From performance records · '+pl:'No performance records for '+pl)}</div>
  <div class="card" style="margin-top:18px" id="clientsCard"><div class="ch"><h2>Clients</h2><span class="pill">${S.clients.length}</span><span class="sp"></span><div class="srch">${I('search')}<input id="cq" placeholder="Search clients" value="${esc(UI.cq)}" aria-label="Search clients"></div></div><div id="clist">${clientList()}</div></div>`;
 }
 function clientList(manage){const q=UI.cq.toLowerCase(),L=S.clients.filter(c=>!q||(c.name+' '+(c.company||'')).toLowerCase().includes(q));
@@ -644,16 +672,16 @@ function clientList(manage){const q=UI.cq.toLowerCase(),L=S.clients.filter(c=>!q
 function vClients(){return`<div class="hero"><div><h2>Clients</h2><p>${S.clients.length} client${S.clients.length===1?'':'s'} · add, edit or open a client</p></div></div>
  <div class="card addcard"><div class="si" style="--c:#2346d8">${I('uplus')}</div><div class="t"><b>Add a new client</b><span>Name, logo or picture, contact details and the social media platforms you manage.</span></div><button class="btn pri addc" data-act="addClient">${I('plus')} Add Client</button></div>
  <div class="card" style="margin-top:18px"><div class="ch"><h2>All clients</h2><span class="pill">${S.clients.length}</span><span class="sp"></span><div class="srch">${I('search')}<input id="cq" data-manage="1" placeholder="Search clients" value="${esc(UI.cq)}" aria-label="Search clients"></div></div><div id="clist">${clientList(true)}</div></div>`}
-function vAccess(){return`<div class="hero"><div><h2>Client Access</h2><p>Create logins and choose exactly which platforms each client can see.</p></div></div>${accessSection()}`}
-function accessSection(){const rows=S.access.map(a=>{const c=cById(a.clientId);if(!c)return'';return`<tr><td><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c.name)}</b></div></td><td>${esc(a.username)}</td><td><div class="acc-pl">${c.platforms.map(p=>`<span class="${a.platforms.includes(p)?'':'off'}" title="${PL[p].n}: ${a.platforms.includes(p)?'Enabled':'Disabled'}">${pIcon(p,22)}</span>`).join('')}</div></td><td><span class="pill ${a.active?'ok':'bad'}">${a.active?'Active':'Deactivated'}</span></td><td class="tact"><button class="btn sm" data-act="preview" data-id="${c.id}" title="See exactly what this client sees">${I('eye')} Preview</button><button class="btn sm" data-act="access" data-id="${c.id}" title="Change email, password or platforms">${I('key')} Email &amp; password</button><button class="ib del" data-act="delAccess" data-id="${c.id}" aria-label="Remove access">${I('trash')}</button></td></tr>`}).join('');
- return`<div class="card"><div class="ch"><h2>Logins</h2><span class="pill">${S.access.length}</span><span class="sp"></span><button class="btn" data-act="access">${I('key')} Create client login</button><p class="sub">Clients get a read-only portal showing only the platforms you enable. Faded icons are disabled for that client.</p></div>
- ${S.access.length?`<table class="tbl stack"><thead><tr><th>Client</th><th>Login email</th><th>Visible platforms</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty"><b>No client logins yet</b>Create a login so a client can see their own reports.</div>'}</div>`}
+function vAccess(){return`<div class="hero"><div><h2>Client Access</h2><p>One login per client. Choose exactly which projects and platforms each login can see.</p></div></div>${accessSection()}`}
+function accessSection(){const rows=S.access.map(a=>{const pr=a.projects.filter(p=>cById(p.clientId)),n=loginProjects(a).length;return`<tr><td><b class="lem">${esc(a.username)}</b><div class="hint">${pr.length} project${pr.length===1?'':'s'}</div></td><td><div class="lprj">${pr.length?pr.map(p=>{const c=cById(p.clientId);return`<div class="lpr"><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c.name)}</b></div><div class="acc-pl">${c.platforms.map(x=>`<span class="${p.platforms.includes(x)?'':'off'}" title="${PL[x].n}: ${p.platforms.includes(x)?'Enabled':'Disabled'}">${pIcon(x,22)}</span>`).join('')}</div></div>`}).join(''):'<span class="pill warn">No projects assigned</span>'}</div></td><td><span class="pill ${a.active?'ok':'bad'}">${a.active?'Active':'Deactivated'}</span></td><td class="tact">${n?`<button class="btn sm" data-act="preview" data-id="${a.id}" title="See exactly what this client sees">${I('eye')} Preview</button>`:''}<button class="btn sm" data-act="access" data-login="${a.id}" title="Change email, password, projects or platforms">${I('key')} Edit login</button><button class="ib del" data-act="delAccess" data-id="${a.id}" aria-label="Remove login ${esc(a.username)}">${I('trash')}</button></td></tr>`}).join('');
+ return`<div class="card"><div class="ch"><h2>Logins</h2><span class="pill">${S.access.length}</span><span class="sp"></span><button class="btn" data-act="access">${I('key')} Create client login</button><p class="sub">Each client gets one email and password and a read-only portal showing only the projects and platforms you enable. Faded icons are disabled for that login.</p></div>
+ ${S.access.length?`<table class="tbl stack acct"><thead><tr><th>Login email</th><th>Projects &amp; visible platforms</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty"><b>No client logins yet</b>Create a login so a client can see their own reports.</div>'}</div>`}
 
 /* ================= view: client detail ================= */
 function vClient(id){const c=cById(id);if(!c)return`<a class="back" href="#overview">${I('back')} Dashboard</a><div class="card empty"><b>Client not found</b>It may have been deleted.</div>`;
  const k=UI.cm[id]||ym(today()),[a,b]=monthR(k),[pa,pb,cl]=cmpR(k);
  const acts=actsIn({client:id,from:a,to:b}),A=sumTypes(acts),P=sumTypes(actsIn({client:id,from:pa,to:pb})),M=sumMets(metsIn({client:id,from:a,to:b})),PM=sumMets(metsIn({client:id,from:pa,to:pb}));
- const hasPA=P.total>0,acc=S.access.find(x=>x.clientId===id);
+ const hasPA=P.total>0,accs=loginsFor(id);
  const plat=c.platforms.map(p=>{const pa_=sumTypes(acts.filter(x=>x.platform===p)),pm=sumMets(metsIn({client:id,platform:p,from:a,to:b}));const types=TIDS.filter(t=>pa_[t]>0);
   return`<div class="card pcard click" data-act="openPlat" data-id="${id}" data-p="${p}" role="link" tabindex="0" aria-label="Open ${PL[p].n} details"><div class="pch">${pIcon(p,34)}<b>${PL[p].n}</b><span class="pill acc">${fmt(pa_.total)} item${pa_.total===1?'':'s'}</span><span class="chev">${I('chev')}</span></div>
   <div class="kv">${types.length?types.map(t=>`<div><small>${esc(tn(t,p))}</small><b>${fmt(pa_[t])}</b></div>`).join(''):'<div style="grid-column:1/-1"><small>No content recorded this month</small></div>'}</div>
@@ -664,7 +692,7 @@ function vClient(id){const c=cById(id);if(!c)return`<a class="back" href="#overv
  <div class="card"><div class="chead"><img src="${clientLogo(c)}" alt=""><div class="who"><h2>${esc(c.name)}</h2><div class="meta">${esc([c.company,c.contact].filter(Boolean).join(' · ')||'No contact details')}</div><div class="cp" style="margin-top:8px">${c.platforms.map(p=>`<a href="#client-${id}-${p}" title="${PL[p].n} details">${pIcon(p,28)}</a>`).join('')}</div></div>
  <div class="acts"><button class="btn pri" data-act="addAct" data-client="${id}">${I('plus')} Daily activity</button><button class="btn" data-act="addMet" data-client="${id}">${I('pulse')} Performance</button><button class="btn" data-act="clientReport" data-id="${id}">${I('file')} Report</button><button class="ib" data-act="editClient" data-id="${id}" aria-label="Edit client">${I('edit')}</button><button class="ib del" data-act="delClient" data-id="${id}" aria-label="Delete client">${I('trash')}</button></div></div>
  ${c.notes?`<div style="padding:0 20px 16px"><div class="box"><b>Notes:</b> ${esc(c.notes)}</div></div>`:''}
- <div style="padding:0 20px 16px" class="hint">${acc?`Portal login <b>${esc(acc.username)}</b> · <span class="pill ${acc.active?'ok':'bad'}">${acc.active?'Active':'Deactivated'}</span>`:`No client portal login yet · <button class="lnk" data-act="access" data-id="${id}">Create one</button>`}</div></div>
+ <div style="padding:0 20px 16px" class="hint">${accs.length?`Portal login${accs.length>1?'s':''} ${accs.map(acc=>`<button class="lnk" data-act="access" data-login="${acc.id}"><b>${esc(acc.username)}</b></button> <span class="pill ${acc.active?'ok':'bad'}">${acc.active?'Active':'Deactivated'}</span>`).join(' · ')} · <button class="lnk" data-act="access" data-pre="${id}">New login</button>`:`No client portal login yet · <button class="lnk" data-act="access" data-pre="${id}">Create one</button>`}</div></div>
  <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>Totals calculated from ${acts.length} daily record${acts.length===1?'':'s'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${statCard('Posts',A.posts,'post','#2346d8','',chg(A.posts,P.posts,hasPA),cl)}${statCard('Reels',A.reels,'reel','#E1306C','',chg(A.reels,P.reels,hasPA),cl)}${statCard('Videos',A.videos,'video','#D97706','',chg(A.videos,P.videos,hasPA),cl)}${statCard('Stories',A.stories,'story','#0d8a4e','',chg(A.stories,P.stories,hasPA),cl)}${statCard('Total content',A.total,'layers','#0e7490','',chg(A.total,P.total,hasPA),cl)}${statCard('Reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'':'Not entered',M.has.reach?chg(M.reach,PM.reach,PM.has.reach):null,cl)}${statCard('Views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'':'Not entered',M.has.views?chg(M.views,PM.views,PM.has.views):null,cl)}${statCard(c.platforms.length===1&&c.platforms[0]==='youtube'?'Subscribers gained':'New followers',M.has.newFollowers?M.newFollowers:null,'fol','#7c2d12',M.has.newFollowers?'Daily increases, summed':'Not entered')}</div>
  <h3 style="margin:22px 0 4px;font-size:17px">By platform</h3><p class="hint" style="margin:0 0 12px">Click a platform to open its full details.</p><div class="pgrid">${plat}</div>
@@ -927,49 +955,72 @@ function mClient(rec){const ed=!!rec;let logo=rec?rec.logo:null;
   F.onsubmit=async e=>{e.preventDefault();const err=$('#cerr',w);err.textContent='';const name=F.name.value.trim(),pl=$$('input[name=pl]:checked',F).map(i=>i.value);
    if(name.length<2)return err.textContent='Enter the client’s name.';if(S.clients.some(c=>c.id!==(rec&&rec.id)&&c.name.toLowerCase()===name.toLowerCase()))return err.textContent='A client with this name already exists.';if(!pl.length)return err.textContent='Select at least one platform.';
    if(ed){const removed=rec.platforms.filter(p=>!pl.includes(p)&&S.acts.some(a=>a.clientId===rec.id&&a.platform===p));if(removed.length&&!await confirmBox(`You removed ${removed.map(p=>PL[p].n).join(', ')}, which already has saved records. Those records stay saved and still count in past reports, but no new entries can be added for it. Continue?`,{ok:'Continue',danger:false}))return;
-    Object.assign(rec,{name,company:F.company.value.trim(),contact:F.contact.value.trim(),notes:F.notes.value.trim(),platforms:pl,logo});const a=S.access.find(x=>x.clientId===rec.id);if(a)a.platforms=a.platforms.filter(p=>pl.includes(p));if(!await persist(async()=>{await DB.upd('clients',rec);if(a)await DB.upd('access',{clientId:a.clientId,platforms:a.platforms})}))return;log('Edited','Client',rec.id,'',name)}
+    Object.assign(rec,{name,company:F.company.value.trim(),contact:F.contact.value.trim(),notes:F.notes.value.trim(),platforms:pl,logo});S.access.forEach(a=>a.projects.forEach(x=>{if(x.clientId===rec.id)x.platforms=x.platforms.filter(p=>pl.includes(p))}));if(!await persist(()=>DB.upd('clients',rec)))return;log('Edited','Client',rec.id,'',name)}
    else{const c={id:uid('c'),name,company:F.company.value.trim(),contact:F.contact.value.trim(),notes:F.notes.value.trim(),platforms:pl,logo,color:col,createdAt:Date.now()};S.clients.push(c);if(!await persist(()=>DB.ins('clients',c)))return;log('Created','Client',c.id,'',name)}
    save();w.close();toast(ed?'Client updated':'Client added','ok');refresh()};
  }})}
-async function delClient(id){const c=cById(id);if(!c)return;const na=S.acts.filter(a=>a.clientId===id).length,nm=S.mets.filter(m=>m.clientId===id).length;if(!await confirmBox(`Delete <b>${esc(c.name)}</b>? This permanently removes ${fmt(na)} daily activity records, ${fmt(nm)} performance records and their portal login. This cannot be undone.`,{ok:'Delete client'}))return;
- if(!await persist(async()=>{if(S.access.some(a=>a.clientId===id))await DB.api('deleteClientLogin',{clientId:id});await DB.del('clients',id)}))return;if(MODE==='cloud')removeClientFiles(id);
- S.clients=S.clients.filter(x=>x.id!==id);S.acts=S.acts.filter(a=>a.clientId!==id);S.mets=S.mets.filter(m=>m.clientId!==id);S.access=S.access.filter(a=>a.clientId!==id);log('Deleted','Client',id,'',`${c.name} (${na} activities, ${nm} performance records)`);save();toast('Client deleted','ok');if(location.hash.startsWith('#client-'))location.hash='#clients';else refresh()}
+async function delClient(id){const c=cById(id);if(!c)return;const na=S.acts.filter(a=>a.clientId===id).length,nm=S.mets.filter(m=>m.clientId===id).length;if(!await confirmBox(`Delete <b>${esc(c.name)}</b>? This permanently removes ${fmt(na)} daily activity records, ${fmt(nm)} performance records and removes it from client logins (a login with no other project is removed). This cannot be undone.`,{ok:'Delete client'}))return;
+ const only=S.access.filter(a=>a.projects.length&&a.projects.every(p=>p.clientId===id));if(!await persist(async()=>{for(const a of only)await DB.api('deleteClientLogin',{loginId:a.id});await DB.del('clients',id)}))return;if(MODE==='cloud')removeClientFiles(id);
+ S.clients=S.clients.filter(x=>x.id!==id);S.acts=S.acts.filter(a=>a.clientId!==id);S.mets=S.mets.filter(m=>m.clientId!==id);S.access=S.access.filter(a=>!only.includes(a));S.access.forEach(a=>{a.projects=a.projects.filter(p=>p.clientId!==id)});log('Deleted','Client',id,'',`${c.name} (${na} activities, ${nm} performance records)`);save();toast('Client deleted','ok');if(location.hash.startsWith('#client-'))location.hash='#clients';else refresh()}
 
 /* ================= forms: client access ================= */
 const genPw=()=>{const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';const r=new Uint32Array(10);crypto.getRandomValues(r);return[...r].map(n=>c[n%c.length]).join('')};
 const isEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
-function mAccess(cid){const rec=cid?S.access.find(a=>a.clientId===cid):null,ed=!!rec;const avail=S.clients.filter(c=>c.id===cid||!S.access.some(a=>a.clientId===c.id));
- if(!avail.length){toast('Every client already has a login — edit an existing one.','bad');return}const c0=cid||avail[0].id;
- modal({title:ed?'Client login — email, password & platforms':'Create client login',body:`<form id="xf" novalidate>
- <label class="f"><span>Client *</span><select name="client"${ed?' disabled':''}>${avail.map(c=>opt(c.id,c.name,c0)).join('')}</select></label>
+function mAccess(loginId,preCid){const rec=loginId?loginById(loginId):null,ed=!!rec;
+ if(!S.clients.length){toast('Add a client first — client logins are given access to clients (projects).','bad');return}
+ const sel={};if(rec)rec.projects.forEach(p=>{const c=cById(p.clientId);if(c)sel[c.id]=p.platforms.filter(x=>c.platforms.includes(x))});else if(preCid&&cById(preCid))sel[preCid]=cById(preCid).platforms.slice();
+ const others=cid=>S.access.filter(a=>a!==rec&&a.projects.some(p=>p.clientId===cid)).map(a=>a.username);
+ const prow=c=>{const on=!!sel[c.id],o=others(c.id);return`<div class="xpr${on?' on':''}" data-c="${c.id}" data-q="${esc((c.name+' '+(c.company||'')).toLowerCase())}">
+  <label class="sw xph"><span class="tx"><img class="xlg" src="${clientLogo(c)}" alt=""><span class="xn"><b>${esc(c.name)}</b><small>${o.length?'Also shared with '+esc(o.join(', ')):esc(c.company||c.platforms.map(x=>PL[x].n).join(', '))}</small></span></span><input type="checkbox" name="xc" value="${c.id}"${on?' checked':''}><span class="tg"></span></label>
+  <div class="xpp"${on?'':' hidden'}>${c.platforms.map(p=>`<label class="sw prow"><span class="tx">${pIcon(p,24)}${PL[p].n}</span><input type="checkbox" name="xp" data-c="${c.id}" value="${p}"${on&&sel[c.id].includes(p)?' checked':''}><span class="tg"></span></label>`).join('')}</div></div>`};
+ modal({title:ed?'Client login — email, password & projects':'Create client login',body:`<form id="xf" novalidate>
  <label class="f"><span>Client login email *</span><input name="user" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="120" value="${esc(rec?rec.username:'')}" placeholder="client@company.com"></label>
  <label class="f"><span>${ed?'New password <i>· leave blank to keep the current one</i>':'Password *'}</span><div class="pw2"><div class="pw"><input name="pass" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="ib" data-eye aria-label="Show password">${I('eye')}</button></div><button type="button" class="btn" id="gen">${I('key')} Generate</button></div></label>
- <div class="f"><span>Platforms this client can see</span><div id="xpl"></div></div>
+ <div class="f"><span>Projects this client can see * <i>· one login, as many projects as you need</i></span>
+  <div class="xtools"><span class="pill acc" id="xcnt"></span><span class="sp"></span><button type="button" class="lnk" id="xall">Select all</button><button type="button" class="lnk" id="xnone">Clear</button></div>
+  ${S.clients.length>5?`<div class="srch xsrch">${I('search')}<input id="xq" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off"></div>`:''}
+  <div class="xproj" id="xproj">${S.clients.map(prow).join('')}</div>
+  <p class="hint" id="xnomatch" hidden>No projects match your search.</p>
+  <p class="hint" style="margin-top:8px">Turn a project on, then choose which of its platforms the client can see.</p></div>
  <label class="sw"><input type="checkbox" name="active"${!rec||rec.active?' checked':''}><span class="tg"></span><span class="tx">Access active<span class="hint">· when off, the client cannot sign in</span></span></label>
- <div class="box" style="margin-top:8px">${I('lock')} The client portal is <b>read-only</b>. Clients can’t add, edit or delete records, see other clients or open admin settings${MODE==='cloud'?' — this is enforced by the database (Row Level Security), not only hidden in the screen':''}.</div>
+ <div class="box" style="margin-top:8px">${I('lock')} The client portal is <b>read-only</b>. Clients can’t add, edit or delete records, see projects that aren’t assigned to them or open admin settings${MODE==='cloud'?' — this is enforced by the database (Row Level Security), not only hidden in the screen':''}.</div>
  <p class="err" id="xerr" role="alert"></p></form>`,foot:`<button class="btn ghost" data-x>Cancel</button><button class="btn pri" type="submit" form="xf" id="xsv">${I('check')} ${ed?'Save login':'Create login'}</button>`,onMount:w=>{
-  const F=$('#xf',w);let working=false;const pls=()=>{const c=cById(F.client.value);$('#xpl',w).innerHTML=c.platforms.map(p=>`<label class="sw prow"><span class="tx">${pIcon(p,28)}${PL[p].n}</span><input type="checkbox" name="xp" value="${p}"${!rec||rec.platforms.includes(p)?' checked':''}><span class="tg"></span></label>`).join('')};pls();F.client.onchange=pls;
+  const F=$('#xf',w);let working=false;
+  const count=()=>{const n=$$('input[name=xc]:checked',F).length;$('#xcnt',w).textContent=n+' of '+S.clients.length+' project'+(S.clients.length===1?'':'s')+' selected'};
+  const toggle=(row,on)=>{row.classList.toggle('on',on);$('.xpp',row).hidden=!on;$('input[name=xc]',row).checked=on;if(on&&!$$('input[name=xp]:checked',row).length)$$('input[name=xp]',row).forEach(i=>i.checked=true)};
+  F.addEventListener('change',e=>{const t=e.target;if(t.name==='xc'){toggle(t.closest('.xpr'),t.checked);count()}});
+  $('#xall',w).onclick=()=>{$$('.xpr',F).filter(r=>!r.hidden).forEach(r=>toggle(r,true));count()};
+  $('#xnone',w).onclick=()=>{$$('.xpr',F).forEach(r=>toggle(r,false));count()};
+  const q=$('#xq',w);if(q)q.oninput=()=>{const v=q.value.trim().toLowerCase();let n=0;$$('.xpr',F).forEach(r=>{r.hidden=!!v&&!r.dataset.q.includes(v);if(!r.hidden)n++});$('#xnomatch',w).hidden=n>0};
+  count();const first=$('.xpr.on',F);if(first&&preCid&&!ed)setTimeout(()=>first.scrollIntoView({block:'nearest'}),60);
   $('[data-eye]',w).onclick=()=>{F.pass.type=F.pass.type==='password'?'text':'password'};
   $('#gen',w).onclick=()=>{F.pass.value=genPw();F.pass.type='text'};
-  F.onsubmit=async e=>{e.preventDefault();if(working)return;const err=$('#xerr',w),btn=$('#xsv',w);err.textContent='';const cid2=F.client.value,u=F.user.value.trim().toLowerCase(),p=F.pass.value,pl=$$('input[name=xp]:checked',F).map(i=>i.value),act=F.active.checked,c=cById(cid2);
+  F.onsubmit=async e=>{e.preventDefault();if(working)return;const err=$('#xerr',w),btn=$('#xsv',w);err.textContent='';const u=F.user.value.trim().toLowerCase(),p=F.pass.value,act=F.active.checked;
+   const projects=S.clients.filter(c=>{const i=$(`input[name=xc][value="${c.id}"]`,F);return i&&i.checked}).map(c=>({clientId:c.id,platforms:c.platforms.filter(x=>{const i=$(`input[name=xp][data-c="${c.id}"][value="${x}"]`,F);return i&&i.checked})}));
    if(!isEmail(u))return err.textContent='Enter a valid email address for the client’s login.';
-   if(u===String(S.settings.adminUser).toLowerCase()||S.access.some(a=>a!==rec&&a.username.toLowerCase()===u))return err.textContent='That email is already used by another login.';
-   if(!ed&&p.length<8)return err.textContent='Password must be at least 8 characters.';if(ed&&p&&p.length<8)return err.textContent='New password must be at least 8 characters.';if(!pl.length)return err.textContent='Enable at least one platform.';
+   if(u===String(S.settings.adminUser).toLowerCase()||S.access.some(a=>a!==rec&&a.username.toLowerCase()===u))return err.textContent='That email already has a login. Edit that login to add more projects.';
+   if(!ed&&p.length<8)return err.textContent='Password must be at least 8 characters.';if(ed&&p&&p.length<8)return err.textContent='New password must be at least 8 characters.';
+   if(!projects.length)return err.textContent='Select at least one project.';
+   const noPl=projects.find(x=>!x.platforms.length);if(noPl){const r=$(`.xpr[data-c="${noPl.clientId}"]`,F);if(r){r.hidden=false;r.scrollIntoView({block:'nearest'})}return err.textContent='Enable at least one platform for '+cById(noPl.clientId).name+'.'}
+   const desc=pr=>pr.map(x=>cById(x.clientId).name+' ('+x.platforms.map(y=>PL[y].n).join(', ')+')').join('; ');
    working=true;busy(btn,true);
    try{
-    if(ed){const ch=[];if(rec.username!==u)ch.push('email '+rec.username+' → '+u);if(p)ch.push('password changed');if(rec.active!==act)ch.push(act?'activated':'deactivated');if(rec.platforms.join()!==pl.join())ch.push('platforms: '+pl.map(x=>PL[x].n).join(', '));
-     if(MODE==='cloud')await DB.api('updateClientLogin',{clientId:cid2,email:u,password:p||undefined,platforms:pl,active:act});
-     Object.assign(rec,{username:u,platforms:pl,active:act});if(p&&MODE!=='cloud')rec.pass=hashPw(p);log('Edited','Client access',cid2,'',ch.join('; ')||'No changes')}
-    else{if(MODE==='cloud'){const j=await DB.api('createClientLogin',{clientId:cid2,email:u,password:p,platforms:pl,active:act});S.access.push(fromRow(j.access))}else S.access.push({clientId:cid2,username:u,pass:hashPw(p),platforms:pl,active:act,createdAt:Date.now()});log('Created','Client access',cid2,'',u+' · '+pl.map(x=>PL[x].n).join(', '))}
+    if(ed){const ch=[],oldP=rec.projects.filter(x=>cById(x.clientId));if(rec.username!==u)ch.push('email '+rec.username+' → '+u);if(p)ch.push('password changed');if(rec.active!==act)ch.push(act?'activated':'deactivated');
+     const add=projects.filter(x=>!oldP.some(o=>o.clientId===x.clientId)),rem=oldP.filter(o=>!projects.some(x=>x.clientId===o.clientId)),chg=projects.filter(x=>{const o=oldP.find(y=>y.clientId===x.clientId);return o&&o.platforms.slice().sort().join()!==x.platforms.slice().sort().join()});
+     if(add.length)ch.push('projects added: '+desc(add));if(rem.length)ch.push('projects removed: '+rem.map(x=>cById(x.clientId).name).join(', '));if(chg.length)ch.push('platforms: '+desc(chg));
+     if(MODE==='cloud'){const j=await DB.api('updateClientLogin',{loginId:rec.id,email:u,password:p||undefined,projects,active:act});Object.assign(rec,loginFromRow(j.login))}
+     else{Object.assign(rec,{username:u,projects,active:act});if(p)rec.pass=hashPw(p)}
+     log('Edited','Client access',projects[0].clientId,'',u+': '+(ch.join('; ')||'No changes'))}
+    else{if(MODE==='cloud'){const j=await DB.api('createClientLogin',{email:u,password:p,projects,active:act});S.access.push(loginFromRow(j.login))}else S.access.push({id:uid('x'),username:u,pass:hashPw(p),projects,active:act,createdAt:Date.now()});log('Created','Client access',projects[0].clientId,'',u+' · '+desc(projects))}
     save();w.close();toast(ed?'Login updated':'Client login created','ok');refresh();
-    if(p)shareLogin(c,u,p);
+    if(p)shareLogin(projects.map(x=>cById(x.clientId).name),u,p);
    }catch(x){err.textContent=friendly(x)}finally{working=false;busy(btn,false)}};
  }})}
-function shareLogin(c,u,p){const url=/^https?:/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.host)?location.origin:'(your CRM web address)';const txt=`${S.settings.crmName} — your login\nWebsite: ${url}\nEmail: ${u}\nPassword: ${p}`;
- modal({title:'Login details for '+c.name,body:`<p class="cm">Send these details to your client. For security, the password is shown only now.</p><pre class="cred" id="credtx"></pre>`,foot:`<button class="btn ghost" data-x>Done</button><button class="btn pri" id="cpy">${I('link')} Copy details</button>`,onMount:w=>{$('#credtx',w).textContent=txt;$('#cpy',w).onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast('Login details copied','ok')}catch(e){toast('Copy was blocked — select the text and copy it manually.','bad')}}}})}
-async function delAccess(cid){const a=S.access.find(x=>x.clientId===cid),c=cById(cid);if(!a)return;if(!await confirmBox(`Remove the portal login <b>${esc(a.username)}</b> for ${esc(c?c.name:'')}? Their records are kept; they just can’t sign in.`,{ok:'Remove login'}))return;
- if(MODE==='cloud'){try{await DB.api('deleteClientLogin',{clientId:cid})}catch(e){toast(friendly(e),'bad');return}}
- S.access=S.access.filter(x=>x!==a);log('Deleted','Client access',cid,'',a.username);save();toast('Login removed','ok');refresh()}
+function shareLogin(names,u,p){const url=/^https?:/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.host)?location.origin:'(your CRM web address)';const txt=`${S.settings.crmName} — your login\nWebsite: ${url}\nEmail: ${u}\nPassword: ${p}\nProjects: ${names.join(', ')}`;
+ modal({title:'Login details for '+(names.length===1?names[0]:u),body:`<p class="cm">Send these details to your client. One email and password opens all ${names.length===1?'of their':names.length} projects. For security, the password is shown only now.</p><pre class="cred" id="credtx"></pre>`,foot:`<button class="btn ghost" data-x>Done</button><button class="btn pri" id="cpy">${I('link')} Copy details</button>`,onMount:w=>{$('#credtx',w).textContent=txt;$('#cpy',w).onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast('Login details copied','ok')}catch(e){toast('Copy was blocked — select the text and copy it manually.','bad')}}}})}
+async function delAccess(id){const a=loginById(id);if(!a)return;const n=a.projects.filter(p=>cById(p.clientId)).length;if(!await confirmBox(`Remove the portal login <b>${esc(a.username)}</b>${n?` (${n} project${n===1?'':'s'})`:''}? Their records are kept; they just can’t sign in.`,{ok:'Remove login'}))return;
+ if(MODE==='cloud'){try{await DB.api('deleteClientLogin',{loginId:a.id})}catch(e){toast(friendly(e),'bad');return}}
+ S.access=S.access.filter(x=>x!==a);log('Deleted','Client access',(a.projects[0]||{}).clientId||'','',a.username);save();toast('Login removed','ok');refresh()}
 
 /* ================= admin profile & branding ================= */
 function mCrmName(){modal({title:'Change CRM name',body:`<form id="crnf" novalidate><label class="f"><span>CRM name</span><input name="n" maxlength="40" value="${esc(S.settings.crmName)}" placeholder="e.g. MA Social CRM"></label><p class="hint" style="margin-top:0">Shown in the sidebar, login page, browser tab, reports, PDF / Excel exports and the installed app name.</p><p class="err" id="crnerr" role="alert"></p></form>`,foot:`<button class="btn ghost" data-x>Cancel</button><button class="btn pri" type="submit" form="crnf" id="crnsv">${I('check')} Save name</button>`,onMount:w=>{const F=$('#crnf',w);F.onsubmit=async e=>{e.preventDefault();const n=F.n.value.trim().replace(/\s+/g,' '),er=$('#crnerr',w),btn=$('#crnsv',w);er.textContent='';if(n.length<2)return er.textContent='Enter a CRM name (at least 2 characters).';const old=S.settings.crmName;if(n===old){w.close();return}
@@ -1009,28 +1060,35 @@ function mInstall(){if(installEvt){installEvt.prompt();installEvt.userChoice.the
  modal({title:'Install the CRM app',body:`<div class="box"><ul style="margin:0"><li><b>iPhone / iPad:</b> open the CRM in Safari, tap Share, then <b>Add to Home Screen</b>.</li><li><b>Android:</b> open in Chrome, tap ⋮, then <b>Install app</b>.</li><li><b>Desktop:</b> in Chrome or Edge, click the install icon at the right of the address bar.</li></ul></div><p class="hint" style="margin-top:12px">Installing works from the deployed site (HTTPS with the service worker). Inside this preview frame, browsers don’t allow installation.</p>`,foot:`<button class="btn pri" data-x>Got it</button>`})}
 
 /* ================= client portal ================= */
+/* the signed-in login, its projects and the project being viewed (SES.clientId) */
+function portalCtx(){if(!SES.loginId){const a0=S.access.find(a=>a.projects.some(p=>p.clientId===SES.clientId));if(a0)SES.loginId=a0.id}
+ const acc=loginById(SES.loginId),projs=loginProjects(acc),pr=projs.find(p=>p.clientId===SES.clientId)||projs[0]||null;if(pr)SES.clientId=pr.clientId;
+ const c=pr?cById(pr.clientId):null;return{acc,projs,c,perm:c?c.platforms.filter(p=>pr.platforms.includes(p)):[]}}
+function projBar(projs,cid){return projs.length>1?`<div class="projbar"><span class="pl">Your projects · ${projs.length}</span><div class="projs" role="tablist" aria-label="Your projects">${projs.map(p=>{const pc=cById(p.clientId),on=pc.id===cid;return`<button role="tab" aria-selected="${on}" class="${on?'on':''}" data-act="pProj" data-id="${pc.id}"><img src="${clientLogo(pc)}" alt=""><span>${esc(pc.name)}</span></button>`}).join('')}</div></div>`:''}
 function showPortal(){$('#admin').hidden=true;$('#login').hidden=true;const P=$('#portal');P.hidden=false;
- const c=cById(SES.clientId),acc=S.access.find(a=>a.clientId===SES.clientId);
- if(!c||!acc||(!acc.active&&!SES.preview)){setSes(null);toast('Your access is no longer active.','bad');return showLogin()}
- const perm=c.platforms.filter(p=>acc.platforms.includes(p)),k=UI.pm,[a,b]=monthR(k),[pa,pb,cl]=cmpR(k);
+ const{acc,projs,c,perm}=portalCtx();
+ if(!acc||(!acc.active&&!SES.preview)){setSes(null);toast('Your access is no longer active.','bad');return showLogin()}
+ const top=`${SES.preview?`<div class="admbar">${I('eye')} Admin preview — this is exactly what ${esc(acc.username)} sees.<button data-act="exitPreview">Back to admin</button></div>`:''}
+ <header class="portal-top"><div class="bb"><img src="${brandLogo()}" alt=""><b>${esc(S.settings.crmName)}</b></div>${SES.preview?'':`<button class="btn sm" data-act="logout">${I('out')} Logout</button>`}</header>`;
+ if(!c){P.innerHTML=`${top}<div class="pwrap fade"><div class="card empty"><b>No projects shared yet</b>Your account manager hasn’t assigned any projects to your login.</div></div>`;return}
+ const k=UI.pm,[a,b]=monthR(k),[pa,pb,cl]=cmpR(k);
  const f={client:c.id,platforms:perm,from:a,to:b},A=sumTypes(actsIn(f)),M=sumMets(metsIn(f)),PA=sumTypes(actsIn({...f,from:pa,to:pb})),hp=PA.total>0;
- P.innerHTML=`${SES.preview?`<div class="admbar">${I('eye')} Admin preview — this is exactly what ${esc(c.name)} sees.<button data-act="exitPreview">Back to admin</button></div>`:''}
- <header class="portal-top"><div class="bb"><img src="${brandLogo()}" alt=""><b>${esc(S.settings.crmName)}</b></div>${SES.preview?'':`<button class="btn sm" data-act="logout">${I('out')} Logout</button>`}</header>
- <div class="pwrap fade"><div class="welcome"><img src="${clientLogo(c)}" alt=""><div class="w"><h2>Welcome, ${esc(c.name)}</h2><p>Your social media performance for ${mLabel(k)}</p><span class="ro">${I('lock')} View-only access</span></div><select id="pm" aria-label="Month">${monthOptions(k)}</select></div>
+ P.innerHTML=`${top}
+ <div class="pwrap fade">${projBar(projs,c.id)}<div class="welcome"><img src="${clientLogo(c)}" alt=""><div class="w"><h2>Welcome, ${esc(c.name)}</h2><p>Your social media performance for ${mLabel(k)}</p><span class="ro">${I('lock')} View-only access</span></div><select id="pm" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${statCard('Total posts',A.posts,'post','#2346d8','',chg(A.posts,PA.posts,hp),cl)}${statCard('Total reels',A.reels,'reel','#E1306C','',chg(A.reels,PA.reels,hp),cl)}${statCard('Total videos',A.videos,'video','#D97706','',chg(A.videos,PA.videos,hp),cl)}${statCard('Total stories',A.stories,'story','#0d8a4e','',chg(A.stories,PA.stories,hp),cl)}${statCard('Total reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'':'Not yet reported')}${statCard('Total views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'':'Not yet reported')}${statCard('New followers',M.has.newFollowers?M.newFollowers:null,'fol','#7c2d12',M.has.newFollowers?'Gained this month':'Not yet reported')}${statCard('Total content',A.total,'layers','#0e7490','All platforms below',chg(A.total,PA.total,hp),cl)}</div>
  <div class="hero" style="margin:24px 0 12px"><div><h2 style="font-size:20px">Your platforms</h2><p>Tap a platform for its detailed report</p></div><span class="sp"></span><button class="btn" data-act="pPDF">${I('dl')} PDF report</button><button class="btn" data-act="pXLS">${I('xl')} Excel report</button></div>
  <div class="pgrid">${perm.length?perm.map(p=>{const pa_=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),pm=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));return`<div class="card pcard click" data-act="pDetail" data-p="${p}" role="button" tabindex="0"><div class="pch">${pIcon(p,34)}<b>${PL[p].n}</b><span class="chev">${I('chev')}</span></div><div class="kv">${PV[p].c.slice(0,3).map(([l,ts])=>`<div><small>${l}</small><b>${fmt(ts.reduce((s,t)=>s+pa_[t],0))}</b></div>`).join('')}</div><div class="kv">${PV[p].m.slice(0,3).map(m=>`<div class="${(m==='engagement'?pm.has.engagement:pm.has[m])?'':'na'}"><small>${ML(m,p)}</small><b>${m==='engagement'?(pm.has.engagement?fmt(pm.engagement):'—'):mv(pm,m)}</b></div>`).join('')}</div></div>`}).join(''):'<div class="card empty"><b>No platforms shared yet</b>Your account manager hasn’t enabled any platforms for you.</div>'}</div>
  <p class="hint" style="margin-top:22px;text-align:center">Figures are calculated from the daily work your account manager records. “—” means a figure hasn’t been reported yet.</p></div>`;
  counters(P);
 }
-function pDetail(p){const c=cById(SES.clientId),acc=S.access.find(a=>a.clientId===SES.clientId);if(!c||!acc||!acc.platforms.includes(p)||!c.platforms.includes(p))return;const k=UI.pm,[a,b]=monthR(k),A=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),M=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));
+function pDetail(p){const{c,perm}=portalCtx();if(!c||!perm.includes(p))return;const k=UI.pm,[a,b]=monthR(k),A=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),M=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));
  const last=monthsIn(monthR(prevMonth(prevMonth(prevMonth(prevMonth(prevMonth(k))))))[0],b);
  const tiles=[...PV[p].c.map(([l,ts])=>[l,fmt(ts.reduce((s,t)=>s+A[t],0)),true]),...PV[p].m.map(m=>m==='engagement'?['Engagement',M.has.engagement?fmt(M.engagement):'—',M.has.engagement,M.er!=null?'Avg rate '+M.er.toFixed(2)+'%':'Likes + comments + shares']:[ML(m,p),mv(M,m),M.has[m]])];
  modal({title:`${PL[p].n} · ${mLabel(k)}`,wide:true,body:`<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${pIcon(p,40)}<div><b>${esc(c.name)}</b><div class="hint">Detailed platform report · read-only</div></div></div>
  <div class="kv" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${tiles.map(t=>`<div class="${t[2]?'':'na'}"><small>${t[0]}</small><b>${t[1]}</b>${t[3]?`<small>${t[3]}</small>`:''}</div>`).join('')}</div>
  ${M.followers!=null?`<p class="hint" style="margin-top:10px">Current followers: <b>${fmt(M.followers)}</b></p>`:''}
  <div class="sec" style="margin-top:18px">Last 6 months</div><div class="scroll"><table class="tbl stack"><thead><tr><th>Month</th><th class="n">Content</th>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<th class="n">${ML(m,p)}</th>`).join('')}</tr></thead><tbody>${last.slice().reverse().map(mk=>{const[x,y]=monthR(mk),aa=sumTypes(actsIn({client:c.id,platform:p,from:x,to:y})),mm=sumMets(metsIn({client:c.id,platform:p,from:x,to:y}));return`<tr><td>${mLabel(mk)}</td><td class="n">${fmt(aa.total)}</td>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<td class="n">${mv(mm,m)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`,foot:`<button class="btn pri" data-x>Close</button>`})}
-function portalReport(kind){const c=cById(SES.clientId),acc=S.access.find(a=>a.clientId===SES.clientId);if(!c||!acc)return;const perm=c.platforms.filter(p=>acc.platforms.includes(p));if(!perm.length){toast('No platforms are shared with you yet.','bad');return}const[a,b]=monthR(UI.pm);const R=buildReport({type:'monthly',client:c.id,platforms:perm,period:'monthly',from:a,to:b});kind==='pdf'?exportPDF(R):exportXLS(R)}
+function portalReport(kind){const{c,perm}=portalCtx();if(!c)return;if(!perm.length){toast('No platforms are shared with you yet.','bad');return}const[a,b]=monthR(UI.pm);const R=buildReport({type:'monthly',client:c.id,platforms:perm,period:'monthly',from:a,to:b});kind==='pdf'?exportPDF(R):exportXLS(R)}
 
 /* ================= global events ================= */
 function mForgot(){const pre=($('#lf')&&$('#lf').u.value.trim())||'';modal({title:'Reset your password',body:`<form id="fpf" novalidate><p class="hint" style="margin-top:0">Enter your login email. We’ll send you a link to choose a new password.</p>
@@ -1049,8 +1107,9 @@ const ACT={
  addAct:d=>mActivity(null,{client:d.client,platform:d.platform}),editAct:d=>mActivity(S.acts.find(a=>a.id===d.id)),delAct:d=>delAct(d.id),
  addMet:d=>mMetric(null,{client:d.client,platform:d.platform}),editMet:d=>mMetric(S.mets.find(m=>m.id===d.id)),delMet:d=>delMet(d.id),
  addClient:()=>mClient(),openClient:d=>{location.hash='#client-'+d.id},openPlat:d=>{location.hash='#client-'+d.id+'-'+d.p},editClient:d=>mClient(cById(d.id)),delClient:d=>delClient(d.id),
- access:d=>mAccess(d.id),delAccess:d=>delAccess(d.id),
- preview:d=>{setSes({role:'client',clientId:d.id,preview:true});UI.pm=ym(today());scrollTo(0,0);render()},
+ access:d=>mAccess(d.login,d.pre),delAccess:d=>delAccess(d.id),
+ preview:d=>{const a=loginById(d.id);if(!a)return;setSes({role:'client',loginId:a.id,clientId:(loginProjects(a)[0]||{}).clientId,preview:true});UI.pm=ym(today());scrollTo(0,0);render()},
+ pProj:d=>{if(!SES||SES.role!=='client')return;SES.clientId=d.id;if(MODE!=='cloud'&&!SES.preview)setSes(SES);showPortal();scrollTo(0,0)},
  exitPreview:()=>{setSes(null);setSes({role:'admin'});location.hash='#overview';render()},
  period:d=>{UI.period=d.v;refresh()},
  clearAf:()=>{Object.assign(UI.af,{client:'',platform:'',type:'',from:'',to:'',q:'',lim:40});render()},moreAf:()=>{UI.af.lim+=60;refresh()},
