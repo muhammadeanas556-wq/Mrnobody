@@ -472,17 +472,47 @@ function save(){if(MODE==='cloud')return;try{localStorage.setItem(KEY,JSON.strin
 let MODE='demo',SB=null,ME=null,CFG=null;
 const TBL={acts:'daily_activities',mets:'performance_metrics',clients:'clients',access:'client_access',logs:'activity_logs'};
 const KO={desc:'description',by:'created_by',from:'period_from',to:'period_to'},KI=Object.fromEntries(Object.entries(KO).map(([a,b])=>[b,a]));
-const SKIP=['pass','proof'];
+const SKIP=['pass','proof','proofPath','proofExp'];
 const toRow=o=>{const r={};for(const k in o){if(SKIP.includes(k)||o[k]===undefined)continue;r[KO[k]||k.replace(/[A-Z]/g,m=>'_'+m.toLowerCase())]=o[k]}return r};
 const fromRow=r=>{const o={};for(const k in r)o[KI[k]||k.replace(/_([a-z])/g,(m,c)=>c.toUpperCase())]=r[k];return o};
 const DB={
  async ins(t,rows){const{error}=await SB.from(TBL[t]).insert((Array.isArray(rows)?rows:[rows]).map(toRow));if(error)throw error},
  async upd(t,o){const key=t==='access'?['client_id',o.clientId]:['id',o.id];const{error}=await SB.from(TBL[t]).update(toRow(o)).eq(key[0],key[1]);if(error)throw error},
  async del(t,id){const{error}=await SB.from(TBL[t]).delete().eq(t==='access'?'client_id':'id',id);if(error)throw error},
- async proofs(ids,img){if(img){const{error}=await SB.from('activity_proofs').upsert(ids.map(id=>({activity_id:id,image:img})));if(error)throw error}else{const{error}=await SB.from('activity_proofs').delete().in('activity_id',ids);if(error)throw error}},
+ async proofs(ids,img,at){const old=await proofPaths(ids);
+  if(img){let path=null;if(at&&/^data:image\//.test(img)){try{path=await uploadProof(img,at.clientId,at.platform,ids[0])}catch(e){console.warn('Storage upload failed, keeping the image in the database instead:',e)}}
+   const{error}=await SB.from('activity_proofs').upsert(ids.map(id=>path?{activity_id:id,image:null,storage_path:path}:{activity_id:id,image:img}));if(error){if(path)await SB.storage.from(PB).remove([path]).catch(()=>{});throw error}}
+  else{const{error}=await SB.from('activity_proofs').delete().in('activity_id',ids);if(error)throw error}
+  await cleanupProofs(old)},
+ /* activity moved to another client/platform: move its stored screenshot so the folder (and access rules) match */
+ async moveProof(a){const{data}=await SB.from('activity_proofs').select('storage_path').eq('activity_id',a.id).maybeSingle();const old=data&&data.storage_path;if(!old)return;const pt=old.split('/');if(pt[0]===a.clientId&&pt[1]===a.platform)return;
+  const np=a.clientId+'/'+a.platform+'/'+pt[pt.length-1];let r=await SB.storage.from(PB).copy(old,np);if(r.error&&!/exist/i.test(r.error.message||''))throw r.error;
+  r=await SB.from('activity_proofs').update({storage_path:np}).eq('activity_id',a.id);if(r.error)throw r.error;a.proofPath=np;
+  await SB.from('files').insert({bucket:PB,path:np,kind:'post_image',client_id:a.clientId,platform:a.platform,activity_id:a.id,mime_type:'image/jpeg'}).then(()=>{},()=>{});await cleanupProofs([old])},
  async settings(){const st=S.settings;try{st.iconPng=await iconPng(appIconSrc(),512)}catch(e){}let r=await SB.from('crm_settings').update({crm_name:st.crmName,logo:st.logo,icon:st.icon,icon_png:st.iconPng||null,icon_version:st.iconVersion||1,updated_at:new Date().toISOString()}).eq('id',1);if(r.error)throw r.error;r=await SB.from('profiles').update({name:st.adminName,avatar:st.avatar}).eq('id',ME.id);if(r.error)throw r.error},
  async api(action,body){const{data}=await SB.auth.getSession();const tok=data&&data.session&&data.session.access_token;if(!tok)throw new Error('Your session has expired. Please sign in again.');const r=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({action,...body})});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||('Server error '+r.status));return j}
 };
+/* ---- Supabase Storage helpers (private buckets; files are opened with short-lived signed URLs) ---- */
+const PB='post-images';
+function dataBlob(u){const[h,b]=u.split(',');const mime=(h.match(/^data:([^;]+)/)||[])[1]||'application/octet-stream';const bin=atob(b);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:mime})}
+const rid=()=>(crypto.randomUUID?crypto.randomUUID():uid('f'));
+async function uploadProof(img,clientId,platform,activityId){const blob=dataBlob(img),ext=blob.type==='image/png'?'png':'jpg',path=clientId+'/'+platform+'/'+rid()+'.'+ext;
+ const{error}=await SB.storage.from(PB).upload(path,blob,{contentType:blob.type,upsert:false,cacheControl:'3600'});if(error)throw error;
+ const r=await SB.from('files').insert({bucket:PB,path,kind:'post_image',client_id:clientId,platform,activity_id:activityId||null,mime_type:blob.type,size_bytes:blob.size});if(r.error)console.warn('File register:',r.error.message);return path}
+async function proofPaths(ids){if(MODE!=='cloud'||!ids.length)return[];const{data,error}=await SB.from('activity_proofs').select('storage_path').in('activity_id',ids);if(error)return[];return[...new Set((data||[]).map(r=>r.storage_path).filter(Boolean))]}
+/* delete stored screenshots that no activity uses any more */
+async function cleanupProofs(paths){for(const p of paths||[]){try{const{count,error}=await SB.from('activity_proofs').select('activity_id',{count:'exact',head:true}).eq('storage_path',p);if(error||count)continue;await SB.storage.from(PB).remove([p]);await SB.from('files').delete().eq('bucket',PB).eq('path',p)}catch(e){console.warn('Cleanup:',e)}}}
+/* remove every stored file in a deleted client's folders */
+async function removeClientFiles(cid){for(const b of[PB,'client-documents','report-files']){try{const st=SB.storage.from(b);const{data:top}=await st.list(cid,{limit:1000});const paths=[];for(const it of top||[]){if(it.id)paths.push(cid+'/'+it.name);else{const{data:sub}=await st.list(cid+'/'+it.name,{limit:1000});(sub||[]).forEach(f=>f.id&&paths.push(cid+'/'+it.name+'/'+f.name))}}for(let i=0;i<paths.length;i+=100)await st.remove(paths.slice(i,i+100))}catch(e){console.warn('Storage cleanup for',b,e)}}}
+/* keep a copy of every report the admin exports (bucket report-files + table reports) */
+async function archiveReport(R,fmtK,blob){if(MODE!=='cloud'||!SES||SES.role!=='admin'||SES.preview||!R||!R.cfg)return;
+ try{const c=R.cfg,plat=c.platform||'',per=['daily','weekly','monthly','yearly'].includes(c.period)?c.period:'custom';
+  const path=(R.client?R.client.id:'all')+'/'+(plat||'all')+'/'+R.from+'_'+R.to+'_'+rid()+'.'+fmtK;
+  const up=await SB.storage.from('report-files').upload(path,blob,{contentType:blob.type,upsert:false});if(up.error)throw up.error;
+  const ins=await SB.from('reports').insert({client_id:R.client?R.client.id:null,platform:plat||null,report_type:c.type||'custom',period:per,period_from:R.from,period_to:R.to,title:(R.title+' · '+R.periodLabel).slice(0,300),file_format:fmtK,file_path:path,size_bytes:blob.size}).select('id').single();
+  if(ins.error){await SB.storage.from('report-files').remove([path]).catch(()=>{});throw ins.error}
+  await SB.from('files').insert({bucket:'report-files',path,kind:'report',client_id:R.client?R.client.id:null,platform:plat||null,report_id:ins.data.id,original_name:repFileName(R)+'.'+fmtK,mime_type:blob.type,size_bytes:blob.size}).then(()=>{},()=>{});
+ }catch(e){console.warn('Report copy not saved to the cloud:',e)}}
 function friendly(e){const c=e&&e.code;if(c==='23P01')return'These dates overlap an existing performance record for this client and platform.';if(c==='23505')return'This record already exists.';if(c==='42501'||c==='PGRST301')return'You don’t have permission to do that.';return(e&&e.message)||'Something went wrong while saving.'}
 async function persist(fn){if(MODE!=='cloud'){save();return true}try{await fn();return true}catch(e){console.error(e);toast('Not saved: '+friendly(e),'bad');try{await loadCloud()}catch(x){}refresh();return false}}
 async function fetchAll(table,order='id',asc=true,max=50000){let out=[];for(let f=0;f<max;f+=1000){const{data,error}=await SB.from(table).select('*').order(order,{ascending:asc}).range(f,f+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break}return out}
@@ -544,7 +574,7 @@ function registerSW(){try{if(!('serviceWorker'in navigator)||!/^https?:$/.test(l
 let DL=null;try{window.claude&&typeof claude.use==='function'&&claude.use('downloads').then(d=>{DL=d}).catch(()=>{})}catch(e){}
 async function saveFile(name,blob){name=fname(name);if(DL){try{await DL.save({filename:name,data:blob});toast('Saved '+name,'ok');return}catch(e){const c=e&&e.code;if(c==='declined'){toast('Download cancelled.');return}if(c==='rate_limited'){toast('A download prompt is already open.','bad');return}if(!['unavailable','not_granted','capability_disabled','capability_removed'].includes(c)){toast('Could not save the file: '+((e&&e.message)||c),'bad');return}}}
  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Downloading '+name,'ok')}catch(e){toast('Downloads are blocked in this view.','bad')}}
-const LIBS={chart:['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',()=>window.Chart],jspdf:['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf&&window.jspdf.jsPDF],autotable:['https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',()=>window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable],xlsx:['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX],supabase:['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js',()=>window.supabase&&window.supabase.createClient]};
+const LIBS={chart:['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',()=>window.Chart],jspdf:['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf&&window.jspdf.jsPDF],autotable:['https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',()=>window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable],xlsx:['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX],supabase:['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js',()=>window.supabase&&window.supabase.createClient]};
 const LP={};
 function lib(k){const[u,ok]=LIBS[k];if(ok())return Promise.resolve();if(k==='autotable'&&!LIBS.jspdf[1]())return lib('jspdf').then(()=>lib('autotable'));return LP[k]||(LP[k]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.async=true;s.onload=()=>ok()?res():rej(new Error('Library did not initialise'));s.onerror=()=>{delete LP[k];rej(new Error('Could not load '+k))};document.head.appendChild(s)}))}
 
@@ -555,7 +585,7 @@ function showLogin(){$('#admin').hidden=true;$('#portal').hidden=true;const L=$(
  <label class="f"><span>Password</span><div class="pw"><input name="p" type="password" autocomplete="current-password" required><button type="button" class="ib" data-eye aria-label="Show password">${I('eye')}</button></div></label>
  <p class="err" id="lerr" role="alert"></p>
  <button class="btn pri" style="width:100%;min-height:48px;margin-top:6px">${I('lock')} Sign in</button>
- <p class="hint" style="text-align:center;margin-top:16px">Forgot your password? Contact your account manager.</p>${CFG&&CFG.configured===false?'<div class="box" style="margin-top:14px"><b>Database not connected.</b> Add SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY in Vercel → Settings → Environment Variables, then redeploy. Until then the CRM runs in demo mode (admin / admin123, data stays in this browser).</div>':''}</form></div>`;
+ <p class="hint" style="text-align:center;margin-top:16px">${MODE==='cloud'?'<button type="button" class="lnk" data-act="forgot">Forgot your password?</button>':'Forgot your password? Contact your account manager.'}</p>${CFG&&CFG.configured===false?'<div class="box" style="margin-top:14px"><b>Database not connected.</b> Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (plus SUPABASE_SECRET_KEY for client logins) in Vercel → Settings → Environment Variables, then redeploy. Until then the CRM runs in demo mode (admin / admin123, data stays in this browser).</div>':''}</form></div>`;
  const F=$('#lf');
  $('[data-eye]',F).onclick=()=>{F.p.type=F.p.type==='password'?'text':'password'};
  F.onsubmit=e=>{e.preventDefault();const u=F.u.value.trim(),p=F.p.value,err=$('#lerr');err.textContent='';if(!u||!p){err.textContent='Enter your email or username and password.';return}
@@ -658,7 +688,8 @@ function vPlat(id,p){const c=cById(id);if(!c||!PL[p])return`<a class="back" href
  <div class="card"><div class="ch"><h2>Content types this month</h2></div>${types.length?`<div class="cb"><div class="kv">${types.map(t=>`<div><small>${esc(tn(t,p))}</small><b>${fmt(A[t])}</b></div>`).join('')}</div></div>`:'<div class="empty">No content recorded this month.</div>'}</div>
  <div class="card"><div class="ch"><h2>Last 6 months</h2></div><div class="scroll"><table class="tbl stack"><thead><tr><th>Month</th><th class="n">Content</th>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<th class="n">${ML(m,p)}</th>`).join('')}</tr></thead><tbody>${months.map(mk=>{const[x,y]=monthR(mk),aa=sumTypes(actsIn({...f,from:x,to:y})),mm=sumMets(metsIn({...f,from:x,to:y}));return`<tr><td>${mLabel(mk)}</td><td class="n"><b>${fmt(aa.total)}</b></td>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<td class="n">${mv(mm,m)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div></div>
  <div class="card" style="margin-top:18px"><div class="ch"><h2>${PL[p].n} daily log · ${mLabel(k)}</h2></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(byDay[d].reduce((s,x)=>s+x.qty,0))}</span></div>${byDay[d].map(x=>actRow(x)).join('')}</div>`).join(''):`<div class="empty"><b>Nothing recorded on ${PL[p].n} this month</b>Use “Daily activity” to add today’s work.</div>`}</div>`}
-async function getProof(a){if(a.proof||!a.hasProof||MODE!=='cloud')return a.proof;const{data}=await SB.from('activity_proofs').select('image').eq('activity_id',a.id).maybeSingle();a.proof=data?data.image:null;return a.proof}
+async function getProof(a){if(a.proof&&!(a.proofExp&&Date.now()>a.proofExp))return a.proof;if(!a.hasProof||MODE!=='cloud')return a.proof;let{data}=await SB.from('activity_proofs').select('image,storage_path').eq('activity_id',a.id).maybeSingle();
+ if(data&&!data.image&&data.storage_path){const s=await SB.storage.from(PB).createSignedUrl(data.storage_path,3600);a.proofPath=data.storage_path;a.proofExp=Date.now()+3300e3;data={image:s.data?s.data.signedUrl:null}}a.proof=data?data.image:null;return a.proof}
 const proofEl=(x,sz)=>x.proof?`<img class="thumb" src="${x.proof}"${sz?` style="vertical-align:middle;width:${sz}px;height:${sz}px"`:''} alt="Proof" data-act="proof" data-id="${x.id}">`:x.hasProof?`<button class="ib" data-act="proof" data-id="${x.id}" aria-label="View proof" title="View proof">${I('img')}</button>`:'';
 function actRow(x){return`<div class="de">${pIcon(x.platform,26)}<div class="t"><b>${x.qty} × ${esc(tn(x.type,x.platform))}</b><span>${esc(x.desc||PL[x.platform].n)}${x.url&&/^https?:\/\//.test(x.url)?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">link</a>`:''}</span></div>${proofEl(x)}<button class="ib" data-act="editAct" data-id="${x.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${x.id}" aria-label="Delete">${I('trash')}</button></div>`}
 
@@ -747,7 +778,7 @@ async function exportPDF(R){
  if(R.byMonth){Hd('Monthly totals');T(['Month','Posts','Reels','Videos','Stories','Total','Reach','Views','New followers'],R.byMonth.map(x=>[mLabel(x.k),fmt(x.A.posts),fmt(x.A.reels),fmt(x.A.videos),fmt(x.A.stories),fmt(x.A.total),mv(x.M,'reach'),mv(x.M,'views'),mv(x.M,'newFollowers')]),{columnStyles:right(9)})}
  Hd('Daily activity summary');if(R.daily.length)T(['Date','Published','Items'],R.daily.map(d=>[dLabel(d.d),d.txt,String(d.total)]),{columnStyles:{0:{cellWidth:72},2:{halign:'right',cellWidth:44}}});else{doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('No daily activity in this period.',40,y+6);y+=24}
  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140,147,160);doc.text(`${S.settings.crmName} · Generated ${tLabel(Date.now())} · Calculated from daily records`,40,H-24);doc.text(`Page ${i} of ${n}`,W-40,H-24,{align:'right'})}
- await saveFile(repFileName(R)+'.pdf',doc.output('blob'))}
+ const pdfBlob=doc.output('blob');await saveFile(repFileName(R)+'.pdf',pdfBlob);archiveReport(R,'pdf',pdfBlob)}
 async function exportXLS(R){
  try{await lib('xlsx')}catch(e){toast('The Excel library could not load — an internet connection is needed for Excel export.','bad');return}
  const wb=XLSX.utils.book_new(),add=(name,aoa,w)=>{const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=(w||[]).map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,name)},nv=(M,k)=>k==='er'?(M.er!=null?+M.er.toFixed(2):''):k==='followers'?(M.followers??''):(M.has[k]?M[k]:'');
@@ -757,7 +788,7 @@ async function exportXLS(R){
  if(R.byClient)add('By client',[['Client','Posts','Reels','Videos','Stories','Total','Reach','Views','New followers'],...R.byClient.map(x=>[x.c.name,x.A.posts,x.A.reels,x.A.videos,x.A.stories,x.A.total,nv(x.M,'reach'),nv(x.M,'views'),nv(x.M,'newFollowers')])],[30,9,9,9,9,9,12,12,14]);
  if(R.byMonth)add('Monthly totals',[['Month','Posts','Reels','Videos','Stories','Total','Reach','Views','New followers'],...R.byMonth.map(x=>[mLabel(x.k),x.A.posts,x.A.reels,x.A.videos,x.A.stories,x.A.total,nv(x.M,'reach'),nv(x.M,'views'),nv(x.M,'newFollowers')])],[18,9,9,9,9,9,12,12,14]);
  add('Daily activity',[['Date','Client','Platform','Content type','Quantity','Description','URL'],...R.acts.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(a=>[a.date,(cById(a.clientId)||{}).name||'',PL[a.platform].n,tn(a.type,a.platform),a.qty,a.desc||'',a.url||''])],[12,28,14,16,10,36,36]);
- const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});await saveFile(repFileName(R)+'.xlsx',new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
+ const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}),xb=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});await saveFile(repFileName(R)+'.xlsx',xb);archiveReport(R,'xlsx',xb)}
 
 /* ================= analytics ================= */
 let CH=[];function destroyCharts(){CH.forEach(c=>{try{c.destroy()}catch(e){}});CH=[]}
@@ -829,17 +860,17 @@ function mActivity(rec,pre={}){
    working=true;busy(btn,true);
    try{
     if(ed){const ch=[];if(rec.clientId!==cid)ch.push('client');if(rec.platform!==p)ch.push('platform '+PL[rec.platform].n+' → '+PL[p].n);if(rec.date!==d)ch.push('date '+dLabel(rec.date)+' → '+dLabel(d));if(rec.type!==E[0][0])ch.push('type '+tn(rec.type,rec.platform)+' → '+tn(E[0][0],p));if(rec.qty!==E[0][1])ch.push('quantity '+rec.qty+' → '+E[0][1]);if(rec.desc!==desc)ch.push('description');if(rec.url!==url)ch.push('link');if((rec.proof||null)!==(proof||null))ch.push('proof image');
-     if(!ch.length){w.close();return}const pch=(rec.proof||null)!==(proof||null);Object.assign(rec,{clientId:cid,platform:p,date:d,type:E[0][0],qty:E[0][1],desc,url,proof,hasProof:!!proof,editedAt:Date.now()});if(!await persist(async()=>{await DB.upd('acts',rec);if(pch)await DB.proofs([rec.id],proof)}))return;log('Edited','Daily activity',cid,p,'Changed '+ch.join(', ')+` (${dLabel(d)})`);save();w.close();toast('Activity updated · totals recalculated','ok');refresh();return}
+     if(!ch.length){w.close();return}const pch=(rec.proof||null)!==(proof||null),moved0=rec.clientId!==cid||rec.platform!==p;Object.assign(rec,{clientId:cid,platform:p,date:d,type:E[0][0],qty:E[0][1],desc,url,proof,hasProof:!!proof,editedAt:Date.now()});if(!await persist(async()=>{await DB.upd('acts',rec);if(pch)await DB.proofs([rec.id],proof,rec);else if(moved0&&rec.hasProof)await DB.moveProof(rec)}))return;log('Edited','Daily activity',cid,p,'Changed '+ch.join(', ')+` (${dLabel(d)})`);save();w.close();toast('Activity updated · totals recalculated','ok');refresh();return}
     const recent=S.acts.find(a=>a.clientId===cid&&a.platform===p&&a.date===d&&Date.now()-a.createdAt<120000&&E.some(([t,q])=>a.type===t&&a.qty===q));
     const ex=S.acts.filter(a=>a.clientId===cid&&a.platform===p&&a.date===d&&merged[a.type]);
     if(recent||ex.length){const ok=await confirmBox(recent?`<b>This looks like a duplicate.</b> The same ${esc(tn(recent.type,p))} entry for ${esc(c.name)} on ${PL[p].n} (${dLabel(d)}) was saved ${ago(recent.createdAt)}. Save it again?`:`${esc(c.name)} already has ${ex.map(a=>a.qty+' × '+esc(tn(a.type,p))).join(', ')} on ${PL[p].n} for ${dLabel(d)}. Add these as <b>additional</b> entries? (To correct a number, edit the existing entry instead.)`,{ok:'Save anyway',danger:false,title:'Possible duplicate'});if(!ok)return}
     const rows=E.map(([t,q])=>({id:uid('a'),clientId:cid,platform:p,date:d,type:t,qty:q,desc,url,proof,hasProof:!!proof,createdAt:Date.now(),by:S.settings.adminName}));S.acts.push(...rows);
-    if(!await persist(async()=>{await DB.ins('acts',rows);if(proof)await DB.proofs(rows.map(r=>r.id),proof)}))return;
+    if(!await persist(async()=>{await DB.ins('acts',rows);if(proof)await DB.proofs(rows.map(r=>r.id),proof,rows[0])}))return;
     rows.forEach(r=>log('Added','Daily activity',cid,p,`${r.qty} × ${tn(r.type,p)} on ${dLabel(d)}`));
     save();w.close();const tot=E.reduce((s,x)=>s+x[1],0);toast(`Saved ${tot} item${tot>1?'s':''} for ${c.name} · dashboard updated`,'ok');refresh();
    }finally{working=false;busy(btn,false)}};
  }})}
-async function delAct(id){const a=S.acts.find(x=>x.id===id);if(!a)return;const c=cById(a.clientId);if(!await confirmBox(`Delete <b>${a.qty} × ${esc(tn(a.type,a.platform))}</b> for ${esc(c?c.name:'')} on ${PL[a.platform].n} (${dLabel(a.date)})? Monthly totals and reports will be recalculated.`,{ok:'Delete record'}))return;S.acts=S.acts.filter(x=>x.id!==id);if(!await persist(()=>DB.del('acts',id)))return;log('Deleted','Daily activity',a.clientId,a.platform,`${a.qty} × ${tn(a.type,a.platform)} on ${dLabel(a.date)}`);save();toast('Record deleted · totals recalculated','ok');refresh()}
+async function delAct(id){const a=S.acts.find(x=>x.id===id);if(!a)return;const c=cById(a.clientId);if(!await confirmBox(`Delete <b>${a.qty} × ${esc(tn(a.type,a.platform))}</b> for ${esc(c?c.name:'')} on ${PL[a.platform].n} (${dLabel(a.date)})? Monthly totals and reports will be recalculated.`,{ok:'Delete record'}))return;S.acts=S.acts.filter(x=>x.id!==id);let pp=[];if(!await persist(async()=>{if(a.hasProof)pp=await proofPaths([id]);await DB.del('acts',id)}))return;if(pp.length)cleanupProofs(pp);log('Deleted','Daily activity',a.clientId,a.platform,`${a.qty} × ${tn(a.type,a.platform)} on ${dLabel(a.date)}`);save();toast('Record deleted · totals recalculated','ok');refresh()}
 
 /* ================= forms: performance ================= */
 function mMetric(rec,pre={}){
@@ -900,7 +931,7 @@ function mClient(rec){const ed=!!rec;let logo=rec?rec.logo:null;
    save();w.close();toast(ed?'Client updated':'Client added','ok');refresh()};
  }})}
 async function delClient(id){const c=cById(id);if(!c)return;const na=S.acts.filter(a=>a.clientId===id).length,nm=S.mets.filter(m=>m.clientId===id).length;if(!await confirmBox(`Delete <b>${esc(c.name)}</b>? This permanently removes ${fmt(na)} daily activity records, ${fmt(nm)} performance records and their portal login. This cannot be undone.`,{ok:'Delete client'}))return;
- if(!await persist(async()=>{if(S.access.some(a=>a.clientId===id))await DB.api('deleteClientLogin',{clientId:id});await DB.del('clients',id)}))return;
+ if(!await persist(async()=>{if(S.access.some(a=>a.clientId===id))await DB.api('deleteClientLogin',{clientId:id});await DB.del('clients',id)}))return;if(MODE==='cloud')removeClientFiles(id);
  S.clients=S.clients.filter(x=>x.id!==id);S.acts=S.acts.filter(a=>a.clientId!==id);S.mets=S.mets.filter(m=>m.clientId!==id);S.access=S.access.filter(a=>a.clientId!==id);log('Deleted','Client',id,'',`${c.name} (${na} activities, ${nm} performance records)`);save();toast('Client deleted','ok');if(location.hash.startsWith('#client-'))location.hash='#clients';else refresh()}
 
 /* ================= forms: client access ================= */
@@ -997,6 +1028,18 @@ function pDetail(p){const c=cById(SES.clientId),acc=S.access.find(a=>a.clientId=
 function portalReport(kind){const c=cById(SES.clientId),acc=S.access.find(a=>a.clientId===SES.clientId);if(!c||!acc)return;const perm=c.platforms.filter(p=>acc.platforms.includes(p));if(!perm.length){toast('No platforms are shared with you yet.','bad');return}const[a,b]=monthR(UI.pm);const R=buildReport({type:'monthly',client:c.id,platforms:perm,period:'monthly',from:a,to:b});kind==='pdf'?exportPDF(R):exportXLS(R)}
 
 /* ================= global events ================= */
+function mForgot(){const pre=($('#lf')&&$('#lf').u.value.trim())||'';modal({title:'Reset your password',body:`<form id="fpf" novalidate><p class="hint" style="margin-top:0">Enter your login email. We’ll send you a link to choose a new password.</p>
+ <label class="f"><span>Email</span><input name="e" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(pre)}" required></label><p class="err" id="fperr" role="alert"></p></form>`,
+ foot:`<button class="btn ghost" data-x>Cancel</button><button class="btn pri" type="submit" form="fpf" id="fpsv">${I('check')} Send reset link</button>`,onMount:w=>{const F=$('#fpf',w);setTimeout(()=>F.e.focus(),50);
+  F.onsubmit=async e=>{e.preventDefault();const em=F.e.value.trim().toLowerCase(),er=$('#fperr',w),btn=$('#fpsv',w);er.textContent='';if(!isEmail(em))return er.textContent='Enter a valid email address.';
+   busy(btn,true);try{const{error}=await SB.auth.resetPasswordForEmail(em,{redirectTo:location.origin+'/'});if(error&&!/not.?found/i.test(error.message||''))throw error;w.close();toast('If this email has an account, a reset link is on its way. Check your inbox (and spam).','ok')}
+   catch(x){er.textContent=/rate|security purposes|seconds/i.test((x&&x.message)||'')?'Please wait a minute before asking for another link.':((x&&x.message)||'Could not send the link.')}finally{busy(btn,false)}}}})}
+function mNewPw(){modal({title:'Choose a new password',body:`<form id="npf" novalidate><p class="hint" style="margin-top:0">You opened a password reset link. Choose a new password for <b>${esc(ME?ME.email:'')}</b>.</p>
+ <label class="f"><span>New password</span><input name="p" type="password" autocomplete="new-password" minlength="8" required></label>
+ <label class="f"><span>Repeat new password</span><input name="p2" type="password" autocomplete="new-password" minlength="8" required></label><p class="err" id="nperr" role="alert"></p></form>`,
+ foot:`<button class="btn ghost" data-x>Later</button><button class="btn pri" type="submit" form="npf" id="npsv">${I('check')} Save new password</button>`,onMount:w=>{const F=$('#npf',w);setTimeout(()=>F.p.focus(),50);
+  F.onsubmit=async e=>{e.preventDefault();const p=F.p.value,er=$('#nperr',w),btn=$('#npsv',w);er.textContent='';if(p.length<8)return er.textContent='Use at least 8 characters.';if(p!==F.p2.value)return er.textContent='The two passwords don’t match.';
+   busy(btn,true);try{const{error}=await SB.auth.updateUser({password:p});if(error)throw error;if(ME&&ME.role==='admin')log('Edited','Admin login','','','Password reset by email link');w.close();toast('Password changed','ok')}catch(x){er.textContent=(x&&x.message)||'Could not change the password.'}finally{busy(btn,false)}}}})}
 const ACT={
  addAct:d=>mActivity(null,{client:d.client,platform:d.platform}),editAct:d=>mActivity(S.acts.find(a=>a.id===d.id)),delAct:d=>delAct(d.id),
  addMet:d=>mMetric(null,{client:d.client,platform:d.platform}),editMet:d=>mMetric(S.mets.find(m=>m.id===d.id)),delMet:d=>delMet(d.id),
@@ -1013,7 +1056,7 @@ const ACT={
  pdf:(d,b)=>runExport(b,()=>exportPDF(UI.lastRep)),xls:(d,b)=>runExport(b,()=>exportXLS(UI.lastRep)),
  pPDF:(d,b)=>runExport(b,()=>portalReport('pdf')),pXLS:(d,b)=>runExport(b,()=>portalReport('xls')),pDetail:d=>pDetail(d.p),
  proof:async d=>{const a=S.acts.find(x=>x.id===d.id);if(a)await getProof(a);if(a&&a.proof)modal({title:'Media proof',wide:true,body:`<img src="${a.proof}" alt="Proof" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">`,foot:`<button class="btn pri" data-x>Close</button>`})},
- pName:()=>mName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),install:()=>mInstall(),
+ forgot:()=>mForgot(),pName:()=>mName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),install:()=>mInstall(),
  logout:async()=>{if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
  resetDemo:async()=>{if(!await confirmBox('Replace all data in this browser with fresh demo data? Everything you added will be removed.',{ok:'Reset demo data'}))return;S=seed();save();applyBranding();UI.lastRep=null;toast('Demo data restored','ok');render()}};
 async function runExport(btn,fn){if(btn.disabled)return;const h=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Preparing…';try{await fn()}catch(e){console.error(e);toast('Export failed: '+e.message,'bad')}finally{btn.disabled=false;btn.innerHTML=h}}
@@ -1041,11 +1084,15 @@ function boot(){
 }
 async function start(){
  load();
+ const H0=location.hash,REC=/(^#|&)type=recovery(&|$)/.test(H0),LERR=/(^#|&)error_description=/.test(H0)?decodeURIComponent((H0.match(/error_description=([^&]*)/)||[])[1]||'').replace(/\+/g,' '):'';let recShown=false;
  try{const r=await fetch('/api/config',{cache:'no-store'});if(r.ok&&(r.headers.get('content-type')||'').includes('json')){CFG=await r.json();if(CFG.configured&&CFG.supabaseUrl&&CFG.supabaseAnonKey){await lib('supabase');SB=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});MODE='cloud'}}}catch(e){}
  if(MODE==='cloud'){S=emptyS();SES=null;await loadSettingsCloud().catch(()=>{});
   $$('[data-act=resetDemo]').forEach(b=>b.hidden=true);$$('.sfoot .note').forEach(n=>n.textContent='Connected to your database.');
   try{const{data}=await SB.auth.getSession();if(data&&data.session)await afterAuth()}catch(e){toast(e.message,'bad')}
-  SB.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&ME){ME=null;S=emptyS();loadSettingsCloud().finally(()=>{setSes(null);showLogin()})}});}
+  if(REC||LERR||/access_token=/.test(location.hash))history.replaceState(null,'',location.pathname+location.search+(SES&&SES.role==='admin'?'#overview':''));
+  if(LERR)setTimeout(()=>toast(/expired|invalid/i.test(LERR)?'This reset link has expired or was already used. Ask for a new one.':LERR,'bad'),400);
+  if(REC&&ME){recShown=true;setTimeout(mNewPw,600)}
+  SB.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY'&&!recShown){recShown=true;setTimeout(mNewPw,300)}if(ev==='SIGNED_OUT'&&ME){ME=null;S=emptyS();loadSettingsCloud().finally(()=>{setSes(null);showLogin()})}});}
  STARTED=true;applyBranding();platformPngs();registerSW();boot();
 }
 let STARTED=false;start();

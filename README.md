@@ -10,41 +10,54 @@ If the database isn't connected yet, the site runs in **demo mode** (`admin` / `
 
 ---
 
-## Setup (about 15 minutes, all free tiers)
+## Setup (about 20 minutes)
 
-### 1. Supabase (database)
-1. Go to https://supabase.com → **New project**. Choose a name, a strong database password and the region nearest to you (e.g. Mumbai / Singapore).
-2. Open **SQL Editor → New query**. Paste everything from `supabase/schema.sql` and click **Run**.
+Your Supabase project: `https://wzreyqbjlxpzmchxwafq.supabase.co`
+
+### 1. Supabase database
+1. Open your project → **SQL Editor → New query**. Paste everything from `supabase/schema.sql` and click **Run**.
+2. New query again: paste everything from `supabase/002_tasks_reports_storage.sql` and click **Run**. This adds social accounts, tasks & reminders, saved reports, the uploaded-files register and the 4 private Storage buckets with their access rules.
+   Both files are safe to run again; they never delete data.
 3. Open **Authentication → Users → Add user → Create new user**. Enter *your* admin email and password, and tick **Auto Confirm User**.
 4. Back in **SQL Editor**, run this with your own email and name:
    ```sql
    select public.make_admin('you@example.com', 'Muhammad Anas');
    ```
-5. Open **Project Settings → API** (or **API Keys**) and copy three values:
-   - Project URL → `SUPABASE_URL`
-   - `anon` / publishable key → `SUPABASE_ANON_KEY`
-   - `service_role` / secret key → `SUPABASE_SERVICE_ROLE_KEY` ⚠️ secret
+5. **Authentication → Providers → Email:** turn **off** "Allow new users to sign up". You create client logins from inside the CRM.
+6. **Authentication → URL Configuration** (needed for password-reset emails):
+   - **Site URL:** your Vercel address, e.g. `https://ma-social-crm.vercel.app`
+   - **Redirect URLs:** add `https://ma-social-crm.vercel.app/**` (and your own domain later, if you add one).
+7. Optional but recommended: **Authentication → Emails → SMTP Settings**. Supabase's built-in email sender only sends a few emails per hour. Add your own SMTP (Gmail / Brevo / Resend) so reset emails always arrive.
 
 ### 2. GitHub
-1. Create a new **private** repository (e.g. `ma-social-crm`).
-2. Upload **all files and folders from this ZIP**, keeping the folders (`api/`, `icons/`, `supabase/`). Commit.
-   - Never upload a `.env` file containing your keys.
+Replace the changed files listed in **CHANGES.md** (or upload the whole project to a **private** repository). Commit.
+Never upload a `.env` file containing a secret key.
 
 ### 3. Vercel
-1. In https://vercel.com, click **Add New → Project** and import the GitHub repository.
-2. Framework Preset: **Other**. Leave the build command and output directory empty.
-3. Open **Environment Variables** and add the three keys from step 1.5:
-   `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-4. Click **Deploy**. Open the site and sign in with the admin email and password from step 1.3.
+1. **Add New → Project** → import the GitHub repository. Framework Preset: **Other**. Leave the build command and output directory empty.
+2. **Settings → Environment Variables**. Add these for Production and Preview:
 
-> If you add or change environment variables later, run **Deployments → … → Redeploy**.
+| Name | Value | Secret? |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://wzreyqbjlxpzmchxwafq.supabase.co` | No (public) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_c9xUuHp7eReG0frhBL0N6Q_mRYqhT4S` | No (public) |
+| `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys → **Secret keys** → `sb_secret_…` | **Yes**, Vercel only |
 
-### 4. Optional: Supabase security settings
-- **Authentication → Providers → Email:** turn **off** "Allow new users to sign up". Only you (the admin) create client logins from inside the CRM.
-- **Authentication → URL Configuration:** set the Site URL to your Vercel address.
+   - The first two are enough for the CRM to run in cloud mode (admin login, all records, reports, uploads).
+   - `SUPABASE_SECRET_KEY` is needed only for **Client Access** (creating / changing / deleting client logins) and for changing the admin login email. It stays on the server in `/api/admin` and is never sent to a browser. Without it, those buttons show a clear message.
+   - Older names (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) still work.
+3. Click **Deploy**. If you add or change variables later: **Deployments → … → Redeploy**.
+
+### 4. Check the database connection
+1. Open `https://YOUR-SITE.vercel.app/api/config`. You should see `"configured":true` and `"adminApi":true`. It must **never** show an `sb_secret_` value.
+2. Open the site. The login box asks for **Email** (not "Email or username") and shows **Forgot your password?**. In the sidebar footer: "Connected to your database." (Demo mode would say otherwise.)
+3. Sign in with the admin email from step 1.3. Add a test activity with a screenshot, then:
+   - Supabase → **Table Editor → daily_activities**: the row is there.
+   - **Storage → post-images → <client id> → <platform>**: the screenshot is there.
+   - Refresh the browser, open the site on your phone: the record is still there.
+4. In Supabase → **SQL Editor**, run `select id, public from storage.buckets;`. You should see 4 buckets, all with `public = false`.
 
 ---
-
 ## Day-to-day use
 | Task | Where |
 |---|---|
@@ -69,12 +82,14 @@ When you change the app icon, the version number goes up (`/api/icon?v=N`, `/api
 
 ## Security summary
 - Passwords are stored by Supabase Auth (hashed). The CRM never stores them itself.
-- The `service_role` key exists only in Vercel environment variables. Only `/api/admin` uses it, and only after checking that the caller is the admin.
+- The secret key (`SUPABASE_SECRET_KEY`) exists only in Vercel environment variables. Only `/api/admin` uses it, and only after checking that the caller is the admin. `/api/config` refuses to start cloud mode if a secret key is put into the public variable by mistake.
+- Password reset: **Forgot your password?** on the login screen sends a Supabase reset email. The link opens the CRM and asks for a new password.
 - Row Level Security in the database:
   - **Admin:** full access.
   - **Client:** read-only access to their own client record, and only to the platforms you enabled.
   - **Deactivated client:** sees nothing and is also blocked from signing in.
   - **Audit log:** can be added to and read, never edited or deleted.
+  - **Storage:** all 4 buckets are private. The admin has full access. A client can only open files in their own folder, and post images / reports only for the platforms you enabled. Files open through signed links that expire after 1 hour.
 - Overlapping performance periods for the same client and platform are refused by the database, so nothing is counted twice.
 
 ## Files
@@ -83,16 +98,19 @@ index.html              the whole app (UI + logic)
 sw.js                   service worker (offline shell, versioned cache)
 vercel.json             headers / caching
 package.json            Node version for the API functions (no dependencies)
-api/config.js           gives the browser the public Supabase URL + anon key
+api/config.js           gives the browser the public Supabase URL + publishable key
 api/admin.js            admin-only: create / change / delete client logins, change admin email
 api/manifest.js         web app manifest with the current name + icon version
 api/icon.js             current app icon (PNG)
 api/_supa.js            shared helpers (not an endpoint)
 icons/                  default icons (used until you upload your own)
 supabase/schema.sql     tables, security rules, make_admin()
+supabase/002_tasks_reports_storage.sql   social accounts, tasks, reports, files, Storage buckets + rules
 ```
 
 ## Notes and limits
-- **Images:** logos, profile pictures and proof screenshots are resized in the browser and stored in the database. This is fine for normal use. With very large numbers of screenshots, moving them to Supabase Storage would be the next step.
+- **Images:** proof screenshots go to Supabase Storage (`post-images`). Screenshots saved before this update stay in the database and still open normally. Logos and profile pictures are small and stay in the database.
+- **Reports:** every PDF / Excel report the admin exports is also saved to Storage (`report-files`) and listed in the `reports` table, so past reports are kept. Reports can always be recreated from the saved daily records.
+- **Tables without screens yet:** `tasks` (tasks & reminders), `social_accounts` (page handles / URLs) and the `client-documents` bucket are ready in the database with security rules, but the current CRM has no screen for them. Adding those screens would be a design change, so it was left out.
 - **Data loading:** the app loads all records after login and calculates in the browser. That's fast for thousands of records; much larger volumes would need server-side summaries later.
 - **CDN libraries:** PDF (jsPDF), Excel (SheetJS), charts (Chart.js), platform logos (Font Awesome) and the Supabase client load from cdnjs / jsDelivr.

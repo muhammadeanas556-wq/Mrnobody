@@ -1,4 +1,4 @@
-// Admin-only actions that need the Supabase service role key:
+// Admin-only actions that need the Supabase secret (service role) key:
 // creating / changing / deleting client logins and changing the admin's own login email.
 // Every request is checked: valid session + profiles.role = 'admin'.
 const { env, rest, auth, errMsg, send, readBody } = require('./_supa');
@@ -105,7 +105,9 @@ const ACTIONS = { createClientLogin, updateClientLogin, deleteClientLogin, updat
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, { Allow: 'POST' });
-  if (!env().ok) return send(res, 500, { error: 'Server is missing SUPABASE_URL, SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY.' });
+  const e = env();
+  if (!e.ok) return send(res, 500, { error: 'Server is missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.' });
+  if (!e.adminOk) return send(res, 503, { error: 'Client logins can only be managed after SUPABASE_SECRET_KEY is added in Vercel → Settings → Environment Variables (then redeploy).' });
 
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!token) return send(res, 401, { error: 'Not signed in.' });

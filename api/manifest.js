@@ -1,11 +1,11 @@
 // Web App Manifest built from the CRM settings, so the installed app uses the current name and icon.
 // Icon URLs carry ?v=<icon_version>; every logo/icon change bumps the version (versioned update strategy).
-const { env, rest } = require('./_supa');
+const { env, publicRest } = require('./_supa');
 
 module.exports = async (req, res) => {
   let name = 'MA Social CRM', v = 1;
   if (env().ok) {
-    const r = await rest('GET', '/crm_settings?id=eq.1&select=crm_name,icon_version');
+    const r = await publicRest('GET', '/crm_settings?id=eq.1&select=crm_name,icon_version');
     if (r.ok && r.data[0]) { name = r.data[0].crm_name || name; v = r.data[0].icon_version || 1; }
   }
   const icon = (size, purpose) => ({ src: `/api/icon?size=${size}&v=${v}`, sizes: `${size}x${size}`, type: 'image/png', purpose });
