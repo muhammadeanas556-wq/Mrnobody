@@ -282,7 +282,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 <style>
 /* modals, toasts, uploads, switches */
 #modals .ov{position:fixed;inset:0;z-index:100;background:rgba(15,19,34,.46);display:grid;place-items:center;padding:20px;opacity:0;transition:opacity .2s}
-.ov.in{opacity:1}.ov.out{opacity:0}
+#modals .ov.in{opacity:1}#modals .ov.out{opacity:0}
 .md{width:min(560px,100%);max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 24px 64px -12px rgba(15,19,34,.4);transform:translateY(14px) scale(.98);transition:transform .24s cubic-bezier(.2,.8,.2,1)}
 .ov.in .md{transform:none}.md.wide{width:min(900px,100%)}
 .mh{display:flex;align-items:center;gap:12px;padding:18px 20px 10px}.mh h3{flex:1;font-size:19px;font-weight:600}
