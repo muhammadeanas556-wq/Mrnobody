@@ -1,3 +1,18 @@
+# Fix: "Only the admin can do this." when creating a client login (6 Dec 2026)
+
+## Files to replace
+| File | What changed |
+|---|---|
+| `api/admin.js` | The admin check now reads your profile with your own sign-in. Before, it used `SUPABASE_SECRET_KEY`, and a wrong key showed up as "Only the admin can do this.". Now the secret key is tested separately and its real problem is shown, with the fix: it was rejected by Supabase (wrong key or a different project), it is the publishable key, or it can't see your profile. |
+| `api/_supa.js` | New `userRest()` helper. The publishable key (or a legacy anon key) put into `SUPABASE_SECRET_KEY` is detected. |
+
+No database change. `index.html` is unchanged.
+
+## Tested here
+Stand-in Supabase server. With the old code, a publishable key, a key from another project, or a legacy anon key in `SUPABASE_SECRET_KEY` all gave "Only the admin can do this.". With the new code, each one shows its own message. A correct key creates the login, and a client account still gets "Only the admin can do this.".
+
+---
+
 # Fix: slow reload + "Could not find the table 'public.client_logins'" (5 Dec 2026, later)
 
 ## Files to replace
