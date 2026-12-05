@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" id="appleIcon" href="data:,">
 <link rel="manifest" id="manifestLink" href="data:application/manifest+json,{}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/fontawesome.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/brands.min.css">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/fontawesome.min.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" id="faBrands" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/brands.min.css" media="print" onload="this.media='all';window.__faCss=1;window.dispatchEvent(new Event('fa-css'))">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* VOICE: calm, exact, premium SaaS — an agency's control desk for client social work.
    IDEA: a publishing ledger — every row is a dated entry; months and reports are sums of rows.
@@ -385,8 +385,15 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .lprj{display:flex;flex-direction:column;gap:8px}
 .lpr{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
 @media(min-width:641px){.acct td.tact{display:table-cell;text-align:right;white-space:nowrap}.acct td.tact>*{vertical-align:middle;margin-left:2px}}
+#bootsplash{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);padding:24px}
+#bootsplash .bx{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;max-width:340px}
+#bootsplash .ring{width:38px;height:38px;border-radius:50%;border:3px solid var(--accs);border-top-color:var(--acc);animation:bspin .8s linear infinite}
+#bootsplash p{margin:0;color:var(--mut);font-size:14px}#bootsplash b{font:600 17px "Inter Tight",Inter,system-ui,sans-serif}
+#bootsplash .btn{display:none}#bootsplash.err .ring{display:none}#bootsplash.err .btn{display:inline-flex}
+@keyframes bspin{to{transform:rotate(360deg)}}
 .ro{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16);margin-top:8px}
 </style>
+<div id="bootsplash" role="status" aria-live="polite"><div class="bx"><div class="ring"></div><b id="bootTitle">Loading your CRM…</b><p id="bootMsg">Starting</p><button class="btn pri" type="button" onclick="location.reload()">Try again</button></div></div>
 <div id="portal" hidden></div>
 <div id="modals"></div>
 <div id="toasts" aria-live="polite"></div>
@@ -538,11 +545,19 @@ async function archiveReport(R,fmtK,blob){if(MODE!=='cloud'||!SES||SES.role!=='a
  }catch(e){console.warn('Report copy not saved to the cloud:',e)}}
 function friendly(e){const c=e&&e.code;if(c==='23P01')return'These dates overlap an existing performance record for this client and platform.';if(c==='23505')return'This record already exists.';if(c==='42501'||c==='PGRST301')return'You don’t have permission to do that.';return(e&&e.message)||'Something went wrong while saving.'}
 async function persist(fn){if(MODE!=='cloud'){save();return true}try{await fn();return true}catch(e){console.error(e);toast('Not saved: '+friendly(e),'bad');try{await loadCloud()}catch(x){}refresh();return false}}
-async function fetchAll(table,order='id',asc=true,max=50000){let out=[];for(let f=0;f<max;f+=1000){const{data,error}=await SB.from(table).select('*').order(order,{ascending:asc}).range(f,f+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break}return out}
+async function fetchAll(table,order='id',asc=true,max=50000){const page=f=>SB.from(table).select('*',f?undefined:{count:'exact'}).order(order,{ascending:asc}).range(f,f+999);
+ const first=await page(0);if(first.error)throw first.error;let out=first.data||[];const total=Math.min(first.count==null?out.length:first.count,max);
+ const rest=[];for(let f=1000;f<total;f+=1000)rest.push(f);
+ for(let i=0;i<rest.length;i+=4){const rs=await Promise.all(rest.slice(i,i+4).map(page));for(const r of rs){if(r.error)throw r.error;out=out.concat(r.data)}}
+ if(first.count==null&&out.length===1000){for(let f=1000;f<max;f+=1000){const r=await page(f);if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break}}
+ return out}
+/* a table that doesn't exist yet (database update not run) — the admin can still sign in */
+const missingTable=e=>!!e&&(e.code==='PGRST205'||e.code==='42P01'||/schema cache|does not exist/i.test(e.message||''));
+let DBUPDATE=false;
 async function loadSettingsCloud(){const{data,error}=await SB.from('crm_settings').select('*').eq('id',1).maybeSingle();if(error||!data)return;const st=S.settings;Object.assign(st,{crmName:data.crm_name,logo:data.logo,icon:data.icon,iconPng:data.icon_png,iconVersion:data.icon_version})}
 function emptyS(){return{v:1,settings:{crmName:'MA Social CRM',adminName:'',adminUser:'',adminPass:'',avatar:null,logo:null,icon:null,iconVersion:1},clients:[],acts:[],mets:[],access:[],logs:[]}}
 async function loadCloud(){if(!ME)return;const st=S.settings;await loadSettingsCloud();Object.assign(st,{adminName:ME.name||'',avatar:ME.avatar||null,adminUser:ME.email});
- const[c,a,m,x,xp,l]=await Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_logins'),fetchAll('client_login_projects','login_id'),ME.role==='admin'?fetchAll('activity_logs','ts',false,3000):Promise.resolve([])]);
+ const[c,a,m,x,xp,l]=await Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_logins').catch(e=>{if(ME.role==='admin'&&missingTable(e)){DBUPDATE=true;return[]}throw e}),fetchAll('client_login_projects','login_id').catch(e=>{if(ME.role==='admin'&&missingTable(e))return[];throw e}),ME.role==='admin'?fetchAll('activity_logs','ts',false,3000):Promise.resolve([])]);
  S.clients=c.map(fromRow);S.acts=a.map(fromRow);S.mets=m.map(fromRow);S.access=x.map(r=>loginFromRow(r,xp.filter(p=>p.login_id===r.id)));S.logs=l.map(fromRow);}
 /* ---- client logins: one email + password per login, any number of projects (= clients), each with its own visible platforms ---- */
 function loginFromRow(r,projects){return{id:r.id,userId:r.user_id,username:r.username,active:r.active,createdAt:r.created_at,projects:(projects||r.projects||[]).slice().sort((a,b)=>(a.created_at||0)-(b.created_at||0)).map(p=>({clientId:p.client_id,platforms:p.platforms||[]}))}}
@@ -555,7 +570,7 @@ async function afterAuth(){const{data:{user}}=await SB.auth.getUser();if(!user){
  const{data:prof}=await SB.from('profiles').select('*').eq('id',user.id).maybeSingle();
  if(!prof){await SB.auth.signOut();throw new Error('This account has no access to the CRM.')}
  ME={id:user.id,email:user.email,role:prof.role,name:prof.name,avatar:prof.avatar};
- if(prof.role==='client'){const{data:acc}=await SB.from('client_logins').select('*').eq('user_id',user.id).maybeSingle();if(!acc||!acc.active){await SB.auth.signOut();ME=null;throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
+ if(prof.role==='client'){const{data:acc,error:accErr}=await SB.from('client_logins').select('*').eq('user_id',user.id).maybeSingle();if(accErr&&missingTable(accErr)){ME=null;await SB.auth.signOut();throw new Error('The client portal is being updated. Please try again in a few minutes.')}if(!acc||!acc.active){ME=null;await SB.auth.signOut();throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
  await loadCloud();
  if(prof.role==='admin')SES={role:'admin'};else{const acc=S.access.find(a=>a.userId===user.id)||S.access[0];SES={role:'client',loginId:acc&&acc.id,clientId:(loginProjects(acc)[0]||{}).clientId}}return true}
 function setSes(v){SES=v;if(MODE==='cloud'&&!(v&&v.preview)){try{localStorage.removeItem(SKEY)}catch(e){}return}try{v?localStorage.setItem(SKEY,JSON.stringify(v)):localStorage.removeItem(SKEY)}catch(e){}}
@@ -604,12 +619,17 @@ function registerSW(){try{if(!('serviceWorker'in navigator)||!/^https?:$/.test(l
 let DL=null;try{window.claude&&typeof claude.use==='function'&&claude.use('downloads').then(d=>{DL=d}).catch(()=>{})}catch(e){}
 async function saveFile(name,blob){name=fname(name);if(DL){try{await DL.save({filename:name,data:blob});toast('Saved '+name,'ok');return}catch(e){const c=e&&e.code;if(c==='declined'){toast('Download cancelled.');return}if(c==='rate_limited'){toast('A download prompt is already open.','bad');return}if(!['unavailable','not_granted','capability_disabled','capability_removed'].includes(c)){toast('Could not save the file: '+((e&&e.message)||c),'bad');return}}}
  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Downloading '+name,'ok')}catch(e){toast('Downloads are blocked in this view.','bad')}}
-const LIBS={chart:['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',()=>window.Chart],jspdf:['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf&&window.jspdf.jsPDF],autotable:['https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',()=>window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable],xlsx:['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX],supabase:['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js',()=>window.supabase&&window.supabase.createClient]};
+const LIBS={chart:['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',()=>window.Chart],jspdf:['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf&&window.jspdf.jsPDF],autotable:['https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',()=>window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable],xlsx:['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX],supabase:[['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js','https://unpkg.com/@supabase/supabase-js@2.107.0/dist/umd/supabase.js'],()=>window.supabase&&window.supabase.createClient]};
 const LP={};
-function lib(k){const[u,ok]=LIBS[k];if(ok())return Promise.resolve();if(k==='autotable'&&!LIBS.jspdf[1]())return lib('jspdf').then(()=>lib('autotable'));return LP[k]||(LP[k]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.async=true;s.onload=()=>ok()?res():rej(new Error('Library did not initialise'));s.onerror=()=>{delete LP[k];rej(new Error('Could not load '+k))};document.head.appendChild(s)}))}
+/* each library URL gets 15 s; if a CDN is slow or blocked the next mirror is tried */
+function loadScript(u,ok,ms=15000){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.async=true;const t=setTimeout(()=>{s.remove();rej(new Error('timeout'))},ms);s.onload=()=>{clearTimeout(t);ok()?res():rej(new Error('Library did not initialise'))};s.onerror=()=>{clearTimeout(t);s.remove();rej(new Error('failed'))};document.head.appendChild(s)})}
+function lib(k){const[u,ok]=LIBS[k];if(ok())return Promise.resolve();if(k==='autotable'&&!LIBS.jspdf[1]())return lib('jspdf').then(()=>lib('autotable'));
+ return LP[k]||(LP[k]=(async()=>{let last;for(const url of[].concat(u)){if(ok())return;try{await loadScript(url,ok);return}catch(e){last=e}}delete LP[k];throw new Error('Could not load '+k+' (check your internet connection)')})())}
 
 /* ================= login ================= */
-function showLogin(){$('#admin').hidden=true;$('#portal').hidden=true;const L=$('#login');L.hidden=false;
+function bootDone(){const b=document.getElementById('bootsplash');if(b)b.remove()}
+function bootStep(msg,title,err){const m=document.getElementById('bootMsg');if(!m)return;m.textContent=msg;if(title)document.getElementById('bootTitle').textContent=title;document.getElementById('bootsplash').classList.toggle('err',!!err)}
+function showLogin(){bootDone();$('#admin').hidden=true;$('#portal').hidden=true;const L=$('#login');L.hidden=false;
  L.innerHTML=`<div class="login"><form class="lcard fade" id="lf" novalidate><img class="llogo" src="${brandLogo()}" alt=""><h1>${esc(S.settings.crmName)}</h1><p>Sign in to your account</p>
  <label class="f"><span>${MODE==='cloud'?'Email':'Email or username'}</span><input name="u"${MODE==='cloud'?' type="email"':''} autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
  <label class="f"><span>Password</span><div class="pw"><input name="p" type="password" autocomplete="current-password" required><button type="button" class="ib" data-eye aria-label="Show password">${I('eye')}</button></div></label>
@@ -633,7 +653,7 @@ function showLogin(){$('#admin').hidden=true;$('#portal').hidden=true;const L=$(
 /* ================= admin shell & routing ================= */
 const TABS=[['overview','Overview','grid'],['activity','Activity history','clock'],['performance','Performance','pulse'],['reports','Reports','file'],['analytics','Analytics','chart'],['audit','Audit log','shield']];
 let AFTER=[];
-function showAdmin(){$('#login').hidden=true;$('#portal').hidden=true;$('#admin').hidden=false}
+function showAdmin(){bootDone();$('#login').hidden=true;$('#portal').hidden=true;$('#admin').hidden=false}
 const NAV=[['dash','#overview','Dashboard','grid'],['clients','#clients','Add Client','uplus'],['access','#access','Client Access','key']];
 function render(){
  if(!SES)return showLogin();if(SES.role==='client')return showPortal();showAdmin();
@@ -672,7 +692,7 @@ function clientList(manage){const q=UI.cq.toLowerCase(),L=S.clients.filter(c=>!q
 function vClients(){return`<div class="hero"><div><h2>Clients</h2><p>${S.clients.length} client${S.clients.length===1?'':'s'} · add, edit or open a client</p></div></div>
  <div class="card addcard"><div class="si" style="--c:#2346d8">${I('uplus')}</div><div class="t"><b>Add a new client</b><span>Name, logo or picture, contact details and the social media platforms you manage.</span></div><button class="btn pri addc" data-act="addClient">${I('plus')} Add Client</button></div>
  <div class="card" style="margin-top:18px"><div class="ch"><h2>All clients</h2><span class="pill">${S.clients.length}</span><span class="sp"></span><div class="srch">${I('search')}<input id="cq" data-manage="1" placeholder="Search clients" value="${esc(UI.cq)}" aria-label="Search clients"></div></div><div id="clist">${clientList(true)}</div></div>`}
-function vAccess(){return`<div class="hero"><div><h2>Client Access</h2><p>One login per client. Choose exactly which projects and platforms each login can see.</p></div></div>${accessSection()}`}
+function vAccess(){return`${DBUPDATE?`<div class="box" style="margin-bottom:16px;border:1px solid var(--warn);background:var(--warns)"><b>One database step is missing.</b> Open Supabase → SQL Editor, run <b>supabase/003_multi_project_logins.sql</b>, then reload. Until then client logins can’t be listed or created, and clients can’t sign in.</div>`:''}<div class="hero"><div><h2>Client Access</h2><p>One login per client. Choose exactly which projects and platforms each login can see.</p></div></div>${accessSection()}`}
 function accessSection(){const rows=S.access.map(a=>{const pr=a.projects.filter(p=>cById(p.clientId)),n=loginProjects(a).length;return`<tr><td><b class="lem">${esc(a.username)}</b><div class="hint">${pr.length} project${pr.length===1?'':'s'}</div></td><td><div class="lprj">${pr.length?pr.map(p=>{const c=cById(p.clientId);return`<div class="lpr"><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c.name)}</b></div><div class="acc-pl">${c.platforms.map(x=>`<span class="${p.platforms.includes(x)?'':'off'}" title="${PL[x].n}: ${p.platforms.includes(x)?'Enabled':'Disabled'}">${pIcon(x,22)}</span>`).join('')}</div></div>`}).join(''):'<span class="pill warn">No projects assigned</span>'}</div></td><td><span class="pill ${a.active?'ok':'bad'}">${a.active?'Active':'Deactivated'}</span></td><td class="tact">${n?`<button class="btn sm" data-act="preview" data-id="${a.id}" title="See exactly what this client sees">${I('eye')} Preview</button>`:''}<button class="btn sm" data-act="access" data-login="${a.id}" title="Change email, password, projects or platforms">${I('key')} Edit login</button><button class="ib del" data-act="delAccess" data-id="${a.id}" aria-label="Remove login ${esc(a.username)}">${I('trash')}</button></td></tr>`}).join('');
  return`<div class="card"><div class="ch"><h2>Logins</h2><span class="pill">${S.access.length}</span><span class="sp"></span><button class="btn" data-act="access">${I('key')} Create client login</button><p class="sub">Each client gets one email and password and a read-only portal showing only the projects and platforms you enable. Faded icons are disabled for that login.</p></div>
  ${S.access.length?`<table class="tbl stack acct"><thead><tr><th>Login email</th><th>Projects &amp; visible platforms</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty"><b>No client logins yet</b>Create a login so a client can see their own reports.</div>'}</div>`}
@@ -1065,7 +1085,7 @@ function portalCtx(){if(!SES.loginId){const a0=S.access.find(a=>a.projects.some(
  const acc=loginById(SES.loginId),projs=loginProjects(acc),pr=projs.find(p=>p.clientId===SES.clientId)||projs[0]||null;if(pr)SES.clientId=pr.clientId;
  const c=pr?cById(pr.clientId):null;return{acc,projs,c,perm:c?c.platforms.filter(p=>pr.platforms.includes(p)):[]}}
 function projBar(projs,cid){return projs.length>1?`<div class="projbar"><span class="pl">Your projects · ${projs.length}</span><div class="projs" role="tablist" aria-label="Your projects">${projs.map(p=>{const pc=cById(p.clientId),on=pc.id===cid;return`<button role="tab" aria-selected="${on}" class="${on?'on':''}" data-act="pProj" data-id="${pc.id}"><img src="${clientLogo(pc)}" alt=""><span>${esc(pc.name)}</span></button>`}).join('')}</div></div>`:''}
-function showPortal(){$('#admin').hidden=true;$('#login').hidden=true;const P=$('#portal');P.hidden=false;
+function showPortal(){bootDone();$('#admin').hidden=true;$('#login').hidden=true;const P=$('#portal');P.hidden=false;
  const{acc,projs,c,perm}=portalCtx();
  if(!acc||(!acc.active&&!SES.preview)){setSes(null);toast('Your access is no longer active.','bad');return showLogin()}
  const top=`${SES.preview?`<div class="admbar">${I('eye')} Admin preview — this is exactly what ${esc(acc.username)} sees.<button data-act="exitPreview">Back to admin</button></div>`:''}
@@ -1149,10 +1169,16 @@ function boot(){
 async function start(){
  load();
  const H0=location.hash,REC=/(^#|&)type=recovery(&|$)/.test(H0),LERR=/(^#|&)error_description=/.test(H0)?decodeURIComponent((H0.match(/error_description=([^&]*)/)||[])[1]||'').replace(/\+/g,' '):'';let recShown=false;
- try{const r=await fetch('/api/config',{cache:'no-store'});if(r.ok&&(r.headers.get('content-type')||'').includes('json')){CFG=await r.json();if(CFG.configured&&CFG.supabaseUrl&&CFG.supabaseAnonKey){await lib('supabase');SB=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});MODE='cloud'}}}catch(e){}
+ const T0=performance.now(),tm=l=>console.info('[startup] '+l+' '+Math.round(performance.now()-T0)+' ms');
+ bootStep('Checking connection');
+ try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),10000);const r=await fetch('/api/config',{cache:'no-store',signal:ac.signal});clearTimeout(to);if(r.ok&&(r.headers.get('content-type')||'').includes('json'))CFG=await r.json()}catch(e){console.warn('/api/config',e)}tm('config');
+ if(CFG&&CFG.configured&&CFG.supabaseUrl&&CFG.supabaseAnonKey){bootStep('Connecting to the database');
+  try{await lib('supabase')}catch(e){tm('database library failed');bootStep('The database library could not be downloaded. Check your internet connection and try again.','Couldn’t connect',true);return}tm('database library');
+  SB=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});MODE='cloud'}
  if(MODE==='cloud'){S=emptyS();SES=null;await loadSettingsCloud().catch(()=>{});
   $$('[data-act=resetDemo]').forEach(b=>b.hidden=true);$$('.sfoot .note').forEach(n=>n.textContent='Connected to your database.');
-  try{const{data}=await SB.auth.getSession();if(data&&data.session)await afterAuth()}catch(e){toast(e.message,'bad')}
+  bootStep('Loading your data');
+  try{await Promise.race([(async()=>{const{data}=await SB.auth.getSession();if(data&&data.session)await afterAuth()})(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('The database is taking too long to answer. Please check your connection and sign in again.')),30000))])}catch(e){if(/too long/.test(e.message)){ME=null;SES=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}toast(e.message,'bad')}tm('session + data');
   if(REC||LERR||/access_token=/.test(location.hash))history.replaceState(null,'',location.pathname+location.search+(SES&&SES.role==='admin'?'#overview':''));
   if(LERR)setTimeout(()=>toast(/expired|invalid/i.test(LERR)?'This reset link has expired or was already used. Ask for a new one.':LERR,'bad'),400);
   if(REC&&ME){recShown=true;setTimeout(mNewPw,600)}
@@ -1160,7 +1186,7 @@ async function start(){
  STARTED=true;applyBranding();platformPngs();registerSW();boot();
 }
 let STARTED=false;start();
-if(document.readyState==='complete')detectFA();else addEventListener('load',detectFA);
+if(document.readyState==='complete')detectFA();else addEventListener('load',detectFA);addEventListener('fa-css',detectFA);if(window.__faCss)detectFA();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{for(const k in AV)delete AV[k];if(!STARTED)return;applyBranding();if(SES&&SES.role==='admin'&&!$('#admin').hidden&&!$('#modals').children.length)refresh();else if(SES&&SES.role==='client')showPortal();else if(!SES)showLogin()});
 }
 </script>

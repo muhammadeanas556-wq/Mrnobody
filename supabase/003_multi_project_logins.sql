@@ -192,6 +192,9 @@ end $$;
 revoke execute on function public.admin_set_login_projects(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.admin_set_login_projects(uuid, jsonb) to service_role;
 
+-- make the new tables visible to the website immediately
+notify pgrst, 'reload schema';
+
 -- Done. Check with:
 --   select l.username, l.active, p.client_id, p.platforms
 --   from public.client_logins l left join public.client_login_projects p on p.login_id = l.id order by 1;

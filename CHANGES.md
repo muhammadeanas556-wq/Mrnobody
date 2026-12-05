@@ -1,3 +1,22 @@
+# Fix: slow reload + "Could not find the table 'public.client_logins'" (5 Dec 2026, later)
+
+## Files to replace
+| File | What changed |
+|---|---|
+| `index.html` | A loading screen appears instantly and says which step is running. Fonts and icon styles no longer block the page. The Supabase library gets 15 s per CDN and falls back to a second CDN (unpkg). Database pages load in parallel. If startup takes longer than 30 s you get a message instead of a blank page. If the CDNs are down you get "Try again" instead of a silent demo mode. If the 003 database step hasn't been run, the admin can still sign in and sees a banner explaining it. Clients see "being updated", and the "access deactivated" message now actually stays on screen. |
+| `sw.js` | CDN libraries and fonts are kept on the device after the first download, so reloads don't fetch them again. If the network hasn't answered in 5 s, the saved app page is shown. |
+| `supabase/003_multi_project_logins.sql` | Ends with `notify pgrst, 'reload schema';` so the new tables are visible to the website right away. |
+
+`api/admin.js` and `README.md` are unchanged since the multi-project update.
+
+## Tested here
+- **Slow CDN** (fonts, icons, libraries answering after 20 s): before the fix the screen stayed blank for 20.3 s; after it the loading screen shows at 0.1 s and the login at 0.3 s.
+- **Cloud startup** (stand-in Supabase library, 150 ms per request, 2,500 records): reload shows the portal in 1.4 s. With jsDelivr hanging, the backup CDN is used. With both CDNs down, an error with Try again is shown.
+- **003 not run:** the admin signs in and sees the banner. A client sees a friendly message.
+- Earlier suites re-run: 39 UI checks pass; 003 re-runs cleanly on PostgreSQL.
+
+---
+
 # Update: one client login → multiple projects (5 Dec 2026)
 
 One client = one email + one password = any number of assigned projects. ("Projects" are the clients you create under **Add Client**, e.g. "Mr Nobody".)
