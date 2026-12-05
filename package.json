@@ -1,0 +1,7 @@
+{
+  "name": "ma-social-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Social Media Management CRM — static front end + Vercel serverless API + Supabase",
+  "engines": { "node": ">=18" }
+}
