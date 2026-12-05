@@ -1,7 +1,19 @@
 // Admin-only actions that need the Supabase secret (service role) key:
 // creating / changing / deleting client logins (one login = one email + password, many projects) and changing the admin's own login email.
 // Every request is checked: valid session + profiles.role = 'admin'.
-const { env, rest, userRest, auth, errMsg, send, readBody } = require('./_supa');
+const supa = require('./_supa');
+const { env, rest, auth, errMsg, send, readBody } = supa;
+
+// PostgREST as the signed-in user (public key + their own token, RLS applies).
+// Defined here too, so this file also works if api/_supa.js is still the older version.
+const userRest = supa.userRest || (async (method, path, token) => {
+  const e = env();
+  const r = await fetch(e.url + '/rest/v1' + path, { method, headers: supa.keyHeaders(e.anon, token) });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (x) { data = text; }
+  return { ok: r.ok, status: r.status, data };
+});
 
 const KEY_HELP = why => why + ' Fix: Supabase → Project Settings → API Keys → Secret keys → copy the sb_secret_… key of this same project → Vercel → Settings → Environment Variables → SUPABASE_SECRET_KEY → paste (no quotes or spaces) → Save → Deployments → Redeploy.';
 
@@ -147,6 +159,13 @@ async function updateSelf(b, me) {
 const ACTIONS = { createClientLogin, updateClientLogin, deleteClientLogin, updateSelf };
 
 module.exports = async (req, res) => {
+  try { await handle(req, res); } catch (e) {
+    console.error(e);
+    if (!res.writableEnded) send(res, 500, { error: 'Server error: ' + ((e && e.message) || e) });
+  }
+};
+
+async function handle(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, { Allow: 'POST' });
   const e = env();
   if (!e.ok) return send(res, 500, { error: 'Server is missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.' });
@@ -176,6 +195,6 @@ module.exports = async (req, res) => {
     send(res, 200, await fn(body, me.data));
   } catch (e) {
     if (!e.expected) console.error(e);
-    send(res, e.expected ? 400 : 500, { error: e.expected ? e.message : 'Server error. Please try again.' });
+    send(res, e.expected ? 400 : 500, { error: e.expected ? e.message : 'Server error: ' + ((e && e.message) || e) });
   }
-};
+}
