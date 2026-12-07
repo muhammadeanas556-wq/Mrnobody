@@ -62,3 +62,15 @@ Do both close together: between step 1 and 2, existing clients can still sign in
 
 ## Not tested here
 Your real Supabase project and Vercel deploy (not reachable from my workspace), and the cloud sign-in path in a browser. After deploying: create a login with 2 projects, sign in as that client on your phone, and check that both projects (and nothing else) appear.
+
+
+## 004 — multi-platform activities and combined monthly reports
+- Daily activity rows now carry `platform_ids` while retaining `platform` as a legacy primary-platform field. Existing rows are backfilled.
+- Activity entry supports selecting multiple enabled client platforms in one saved activity. Combined totals count the activity once; platform breakdowns attribute it to each selected platform.
+- Client RLS permits an activity when at least one selected platform is assigned to that login. Combined archived reports (`platform IS NULL`) are scoped to the owning client login.
+- Run `supabase/004_multi_platform_activities_combined_reports.sql` after migrations 001–003.
+
+## Implementation checks for update 004
+- Extracted inline application JavaScript from both shipped HTML entry points and passed `node --check`.
+- Confirmed the root `index.html` and `/api/index.html` copies are identical.
+- The real Supabase database, authenticated client RLS behaviour, signed Storage URLs, PDF rendering in a browser, and production deployment were not available to execute here. Run migration 004 and follow the post-deploy checklist before relying on the live workflow.
