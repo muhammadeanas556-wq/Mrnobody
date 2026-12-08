@@ -273,7 +273,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .filters label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--mut)}
 .filters input,.filters select{min-height:40px;font-size:15px}
 @media(max-width:1100px){.filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:560px){.filters{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 14px}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}.chead{padding:16px}.chead .acts{width:100%}.chead .acts .btn{flex:1}}
+@media(max-width:560px){.filters{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 14px}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}.chead{padding:16px}.chead .acts{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.chead .acts .btn{min-width:0;width:100%;padding:0 8px}.chead .acts .btn.pri{grid-column:1/-1}.chead .acts .ib{width:100%;border:1px solid var(--line);border-radius:10px;min-height:42px}}
 .two2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px;margin-top:18px}
 @media(max-width:1000px){.two2{grid-template-columns:minmax(0,1fr)}}
 .pswitch{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
@@ -743,7 +743,7 @@ function vClient(id){const c=cById(id);if(!c)return`<a class="back" href="#overv
  <div class="acts"><button class="btn pri" data-act="addAct" data-client="${id}">${I('plus')} Daily activity</button><button class="btn" data-act="addMet" data-client="${id}">${I('pulse')} Performance</button><button class="btn" data-act="clientReport" data-id="${id}">${I('file')} Report</button><button class="ib" data-act="editClient" data-id="${id}" aria-label="Edit client">${I('edit')}</button><button class="ib del" data-act="delClient" data-id="${id}" aria-label="Delete client">${I('trash')}</button></div></div>
  ${c.notes?`<div style="padding:0 20px 16px"><div class="box"><b>Notes:</b> ${esc(c.notes)}</div></div>`:''}
  <div style="padding:0 20px 16px" class="hint">${accs.length?`Portal login${accs.length>1?'s':''} ${accs.map(acc=>`<button class="lnk" data-act="access" data-login="${acc.id}"><b>${esc(acc.username)}</b></button> <span class="pill ${acc.active?'ok':'bad'}">${acc.active?'Active':'Deactivated'}</span>`).join(' · ')} · <button class="lnk" data-act="access" data-pre="${id}">New login</button>`:`No client portal login yet · <button class="lnk" data-act="access" data-pre="${id}">Create one</button>`}</div></div>
- <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>Totals calculated from ${acts.length} daily record${acts.length===1?'':'s'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
+ <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>Totals calculated from ${entriesOf(acts).length} daily activit${entriesOf(acts).length===1?'y':'ies'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${statCard('Posts',A.posts,'post','#2346d8','',chg(A.posts,P.posts,hasPA),cl)}${statCard('Reels',A.reels,'reel','#E1306C','',chg(A.reels,P.reels,hasPA),cl)}${statCard('Videos',A.videos,'video','#D97706','',chg(A.videos,P.videos,hasPA),cl)}${statCard('Stories',A.stories,'story','#0d8a4e','',chg(A.stories,P.stories,hasPA),cl)}${statCard('Total content',A.total,'layers','#0e7490','',chg(A.total,P.total,hasPA),cl)}${statCard('Reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'':'Not entered',M.has.reach?chg(M.reach,PM.reach,PM.has.reach):null,cl)}${statCard('Views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'':'Not entered',M.has.views?chg(M.views,PM.views,PM.has.views):null,cl)}${statCard(c.platforms.length===1&&c.platforms[0]==='youtube'?'Subscribers gained':'New followers',M.has.newFollowers?M.newFollowers:null,'fol','#7c2d12',M.has.newFollowers?'Daily increases, summed':'Not entered')}</div>
  <h3 style="margin:22px 0 4px;font-size:17px">By platform</h3><p class="hint" style="margin:0 0 12px">Click a platform to open its full details.</p><div class="pgrid">${plat}</div>
  <div class="card" style="margin-top:18px"><div class="ch"><h2>Daily log · ${mLabel(k)}</h2><span class="sp"></span><a class="btn sm" href="#activity" data-act="histClient" data-id="${id}">Full history</a></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(sumTypes(byDay[d]).total)}</span></div>${entriesOf(byDay[d]).map(e=>entRow(e)).join('')}</div>`).join(''):'<div class="empty"><b>Nothing recorded this month</b>Add today’s work with “Daily activity”.</div>'}</div>`}
@@ -759,7 +759,7 @@ function vPlat(id,p){const c=cById(id);if(!c||!PL[p])return`<a class="back" href
  <div class="card"><div class="chead">${pIcon(p,64)}<div class="who"><h2>${PL[p].n}</h2><div class="meta"><span class="cell-c" style="display:inline-flex"><img src="${clientLogo(c)}" alt="" style="width:22px;height:22px;border-radius:5px">${esc(c.name)}</span></div>${c.platforms.length>1?`<div class="pswitch">${c.platforms.map(q=>`<a href="#client-${id}-${q}" class="${q===p?'on':''}" title="${PL[q].n}">${pIcon(q,24)}<span>${PL[q].n}</span></a>`).join('')}</div>`:''}</div>
  <div class="acts"><button class="btn pri" data-act="addAct" data-client="${id}" data-platform="${p}">${I('plus')} Daily activity</button><button class="btn" data-act="addMet" data-client="${id}" data-platform="${p}">${I('pulse')} Performance</button></div></div>
  ${!c.platforms.includes(p)?'<div style="padding:0 20px 16px"><div class="box">This platform is no longer selected for this client. Saved records are still shown.</div></div>':''}</div>
- <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>${PL[p].n} totals calculated from ${acts.length} daily record${acts.length===1?'':'s'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
+ <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>${PL[p].n} totals calculated from ${entriesOf(acts).length} daily activit${entriesOf(acts).length===1?'y':'ies'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${cards}</div>
  <div class="sec" style="margin:20px 0 10px">${I('pulse')} Performance</div>
  <div class="stats">${mcards}${statCard('Followers now',M.followers,'users','#334155',M.followers!=null?'Latest count · not added up':'Not entered')}<div class="card stat" style="--c:#0e7490"><div class="si">${I('chart')}</div><div><p>Engagement rate</p><b>${M.er!=null?M.er.toFixed(2)+'%':'—'}</b><small>${M.er!=null?'Average of entered rates':'Not entered'}</small></div></div></div>
@@ -807,7 +807,7 @@ function buildReport(cfg){
  const byClient=client?null:cl.map(c=>({c,A:sumTypes(acts.filter(a=>a.clientId===c.id)),M:sumMets(mets.filter(m=>m.clientId===c.id))}));
  const months=monthsIn(from,to),byMonth=months.length>1?months.map(k=>{const[x,y]=monthR(k),a2=x<from?from:x,b2=y>to?to:y;return{k,A:sumTypes(acts.filter(a=>a.date>=a2&&a.date<=b2)),M:sumMets(mets.filter(m=>m.from>=a2&&m.to<=b2))}}):null;
  const dd={};acts.forEach(a=>{(dd[a.date]=dd[a.date]||[]).push(a)});
- const daily=Object.keys(dd).sort().map(d=>{const parts={};dd[d].forEach(a=>{const k=PL[a.platform].n;parts[k]=parts[k]||{};const t=tn(a.type,a.platform);parts[k][t]=(parts[k][t]||0)+a.qty});return{d,total:sumTypes(dd[d]).total,txt:Object.entries(parts).map(([p,o])=>p+': '+Object.entries(o).map(([t,q])=>q+' '+t).join(', ')).join(' · ')}});
+ const daily=Object.keys(dd).sort().map(d=>{const parts={};entriesOf(dd[d]).forEach(e=>{const ps=e.platforms.filter(p=>PL[p]&&e.rows.some(r=>r.platform===p)),k=ps.map(p=>PL[p].n).join(' + '),o=sumTypes(e.rows);parts[k]=parts[k]||{};TIDS.forEach(t=>{if(o[t]){const n=tn(t,ps.length===1?ps[0]:'');parts[k][n]=(parts[k][n]||0)+o[t]}})});return{d,total:sumTypes(dd[d]).total,txt:Object.entries(parts).map(([p,o])=>p+': '+Object.entries(o).map(([t,q])=>q+' '+t).join(', ')).join(' · ')}});
  const title=RTYPES.find(r=>r[0]===cfg.type)[1].replace(' report','').replace(/^./,s=>s.toUpperCase())+' report';
  return{cfg,title:cfg.type==='custom'?'Custom date range report':cfg.type==='all'?'All clients summary report':title,from,to,periodLabel:perLabel(from,to,cfg.period),prevLabel:perLabel(pa,pb,cfg.period),client,plats,kpis,byPlat,byClient,byMonth,daily,acts,hasPA,hasPM,A,M}}
 function repHTML(R){if(R.kind==='cmr')return cmrHTML(R);const plats=R.plats;
@@ -897,7 +897,9 @@ function buildCMR(cfg){const client=cById(cfg.client);if(!client)throw new Error
  const rows=dp.map(p=>({p,A:sumTypes(acts.filter(a=>a.platform===p)),M:sumMets(mets.filter(m=>m.platform===p))}));
  const gcols=cmrGroups().filter(g=>g!=='reels'&&rows.some(x=>grpVal(x.A,g)>0)),pcols=CMR_PERF.filter(k=>rows.some(x=>perfHas(x.M,k)));
  const gs={};acts.forEach(a=>{if(a.groupId)(gs[a.groupId]=gs[a.groupId]||new Set()).add(a.platform)});const multi=Object.values(gs).filter(x=>x.size>1).length;
- return{kind:'cmr',cfg,title:'Monthly report',from,to,periodLabel:mLabel(ym(from)),client,managed,plats,p1,tiles,reels,rows,gcols,pcols,multi,empty:!acts.length&&!mets.length}}
+ const sh={};entriesOf(acts).forEach(e=>{const rr=e.rows.filter(r=>r.type==='reel'),ps=PIDS.filter(p=>rr.some(r=>r.platform===p));if(ps.length>1){const k=ps.map(p=>PL[p].n).join(' + ');sh[k]=(sh[k]||0)+sumTypes(rr).reels}});
+ const shared=Object.entries(sh).map(([k,n])=>`Same reel${n>1?'s':''} on ${k}: ${n}`);
+ return{kind:'cmr',cfg,title:'Monthly report',from,to,periodLabel:mLabel(ym(from)),client,managed,plats,p1,tiles,reels,rows,gcols,pcols,multi,shared,empty:!acts.length&&!mets.length}}
 const cmrHead=R=>R.plats.map(p=>PL[p].n).join(' + ')+' Performance';
 const cmrNote='Content published on more than one platform is counted once in the unique totals.';
 const perfShort=(k,p)=>k==='er'?'Eng. rate':k==='followers'?'Followers':ML(k,p);
@@ -909,7 +911,7 @@ function cmrHTML(R){const tabs=R.rows.length>1?cmrTables(R):[];
  ${R.reels.total>0?`<div class="cmr-reels"><h4>Reels Published</h4><div class="cmr-rg">${R.reels.rows.map(x=>`<div class="cmr-rr"><span class="cell-p">${pIcon(x.p,22)}<span>${esc(PL[x.p].n)}</span></span><b>${fmt(x.n)}</b></div>`).join('')}</div><div class="cmr-ru"><span>Total Unique Reels Published</span><b>${fmt(R.reels.total)}</b></div></div>`:''}
  ${R.tiles.length?`<div class="cmr-tiles">${R.tiles.map(t=>`<div class="cmr-t"><small>${esc(t.l)}</small><b>${esc(t.v)}</b></div>`).join('')}</div>`:''}
  ${tabs.map(T=>`<h4>${T.t}</h4><div class="scroll"><table class="tbl"><thead><tr><th>Platform</th>${T.cols.map(c=>`<th class="n">${esc(c.h)}</th>`).join('')}</tr></thead><tbody>${R.rows.map(x=>`<tr><td><span class="cell-p">${pIcon(x.p,18)}${PL[x.p].n}</span></td>${T.cols.map(c=>`<td class="n">${c.v(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}
- ${R.multi?`<p class="note">${cmrNote}</p>`:''}`}
+ ${R.multi?`<p class="note">${[...R.shared.map(esc),cmrNote].join('<br>')}</p>`:''}`}
  <p class="foot">Generated ${tLabel(Date.now())} by ${esc(S.settings.crmName)}.</p></div>`}
 /* one-page A4 PDF */
 async function cmrPDF(R){
@@ -939,7 +941,7 @@ async function cmrPDF(R){
     didParseCell:d=>{if(d.section==='head'&&d.column.index>0)d.cell.styles.halign='right'},
     didDrawCell:d=>{if(d.section==='body'&&d.column.index===0){const p=R.rows[d.row.index]&&R.rows[d.row.index].p;if(p&&PPNG[p])img(PPNG[p],d.cell.x+5,d.cell.y+d.cell.height/2-6,12)}}});
    y=doc.lastAutoTable.finalY+16});
-  if(R.multi){doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUT);doc.text(cmrNote,40,y)}
+  if(R.multi){doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUT);doc.text([...R.shared,cmrNote],40,y)}
  }
  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140,147,160);doc.text(`${S.settings.crmName} · Generated ${tLabel(Date.now())}`,40,H-24);if(n>1)doc.text(`Page ${i} of ${n}`,W-40,H-24,{align:'right'})}
  return doc.output('blob')}
