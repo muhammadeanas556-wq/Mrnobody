@@ -33,6 +33,13 @@ a{color:var(--acc)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.pstack{display:inline-flex;align-items:center;gap:5px;flex:none}
+.cmr-h{margin:20px 0 12px;font:600 18px "Inter Tight",sans-serif;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cmr-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.cmr-t{background:var(--accs);border:1px solid #dbe4ff;border-radius:12px;padding:12px 14px}.cmr-t small{display:block;color:var(--mut);font-size:12px;margin-bottom:2px}.cmr-t b{font:700 24px "Inter Tight",sans-serif;color:var(--acc2);font-variant-numeric:tabular-nums}
+.cmr-reels{background:var(--accs);border:1px solid #dbe4ff;border-radius:12px;padding:14px 16px;margin-bottom:10px}.cmr-reels h4{margin:0 0 8px;font:600 15px "Inter Tight",sans-serif}
+.cmr-rg{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:2px 28px}.cmr-rr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #e3e9fb;font-size:14px}.cmr-rr b{font-variant-numeric:tabular-nums}
+.cmr-ru{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;font-weight:600}.cmr-ru b{font:700 24px "Inter Tight",sans-serif;color:var(--acc2);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body class="nofa">
@@ -58,7 +65,6 @@ input,select,textarea{width:100%;min-height:44px;padding:10px 12px;border:1px so
 select{padding-right:32px;appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236b7380' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center}
 textarea{min-height:76px;resize:vertical}
 input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 3px rgba(35,70,216,.14)}
-.platform-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.platform-check{display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:14px;font-weight:600}.platform-check:has(input:checked){border-color:var(--acc);background:var(--accs)}.platform-check input{width:17px;height:17px;min-height:17px;accent-color:var(--acc)}.platform-check span{display:flex;align-items:center;gap:7px}
 .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}
 @media(max-width:560px){.g2,.g3{grid-template-columns:minmax(0,1fr)}}
@@ -307,8 +313,9 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .qty{display:flex;align-items:center;border:1px solid #d5d9e0;border-radius:10px;overflow:hidden;flex:none;background:#fff}
 .qty input{width:56px;border:0;border-radius:0;text-align:center;padding:0;min-height:42px;-moz-appearance:textfield}.qty input::-webkit-inner-spin-button{-webkit-appearance:none}
 .qty input:focus{box-shadow:none}.qty .ib{border-radius:0;height:42px;width:40px;font-size:18px;font-weight:600}
-.pchips{display:flex;flex-wrap:wrap;gap:8px}
-.pchip{position:relative;display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border:1px solid var(--line);border-radius:999px;cursor:pointer;font-size:14px;font-weight:500;user-select:none;transition:.15s;min-height:44px;background:#fff}
+.pchips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.pchip{position:relative;display:flex;align-items:center;gap:10px;padding:0 14px 0 8px;min-height:46px;box-sizing:border-box;border:1px solid var(--line);border-radius:999px;cursor:pointer;font-size:14px;font-weight:500;line-height:1.2;user-select:none;transition:.15s;background:#fff}
+.pchip .plg{--s:30px;width:30px;height:30px;flex:none}.pchip .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pchip input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;pointer-events:none}
 .pchip.on{border-color:var(--acc);background:var(--accs);color:var(--acc2);box-shadow:inset 0 0 0 1px var(--acc)}
 .pchip:focus-within{outline:2px solid var(--acc);outline-offset:2px}
@@ -510,6 +517,7 @@ const DB={
  async ins(t,rows){const{error}=await SB.from(TBL[t]).insert((Array.isArray(rows)?rows:[rows]).map(toRow));if(error)throw error},
  async upd(t,o){const{error}=await SB.from(TBL[t]).update(toRow(o)).eq('id',o.id);if(error)throw error},
  async del(t,id){const{error}=await SB.from(TBL[t]).delete().eq('id',id);if(error)throw error},
+ async delMany(t,ids){const{error}=await SB.from(TBL[t]).delete().in('id',ids);if(error)throw error},
  async proofs(ids,img,at){const old=await proofPaths(ids);
   if(img){let path=null;if(at&&/^data:image\//.test(img)){try{path=await uploadProof(img,at.clientId,at.platform,ids[0])}catch(e){console.warn('Storage upload failed, keeping the image in the database instead:',e)}}
    const{error}=await SB.from('activity_proofs').upsert(ids.map(id=>path?{activity_id:id,image:null,storage_path:path}:{activity_id:id,image:img}));if(error){if(path)await SB.storage.from(PB).remove([path]).catch(()=>{});throw error}}
@@ -540,26 +548,34 @@ async function archiveReport(R,fmtK,blob){if(MODE!=='cloud'||!SES||SES.role!=='a
  try{const c=R.cfg,plat=c.platform||'',per=['daily','weekly','monthly','yearly'].includes(c.period)?c.period:'custom';
   const path=(R.client?R.client.id:'all')+'/'+(plat||'all')+'/'+R.from+'_'+R.to+'_'+rid()+'.'+fmtK;
   const up=await SB.storage.from('report-files').upload(path,blob,{contentType:blob.type,upsert:false});if(up.error)throw up.error;
-  const ins=await SB.from('reports').insert({client_id:R.client?R.client.id:null,platform:plat||null,report_type:c.type||'custom',period:per,period_from:R.from,period_to:R.to,platforms:R.plats||[],title:(R.title+' · '+R.periodLabel).slice(0,300),file_format:fmtK,file_path:path,size_bytes:blob.size}).select('id').single();
+  const ins=await SB.from('reports').insert({client_id:R.client?R.client.id:null,platform:plat||null,report_type:c.type||'custom',period:per,period_from:R.from,period_to:R.to,title:(R.title+' · '+R.periodLabel).slice(0,300),file_format:fmtK,file_path:path,size_bytes:blob.size}).select('id').single();
   if(ins.error){await SB.storage.from('report-files').remove([path]).catch(()=>{});throw ins.error}
   await SB.from('files').insert({bucket:'report-files',path,kind:'report',client_id:R.client?R.client.id:null,platform:plat||null,report_id:ins.data.id,original_name:repFileName(R)+'.'+fmtK,mime_type:blob.type,size_bytes:blob.size}).then(()=>{},()=>{});
  }catch(e){console.warn('Report copy not saved to the cloud:',e)}}
-function friendly(e){const c=e&&e.code;if(c==='23P01')return'These dates overlap an existing performance record for this client and platform.';if(c==='23505')return'This record already exists.';if(c==='42501'||c==='PGRST301')return'You don’t have permission to do that.';return(e&&e.message)||'Something went wrong while saving.'}
+function friendly(e){const c=e&&e.code;if(/group_id/i.test((e&&e.message)||''))return'The database needs one small update first: run supabase/004_multi_platform_activities.sql in Supabase → SQL Editor, then try again.';if(c==='23P01')return'These dates overlap an existing performance record for this client and platform.';if(c==='23505')return'This record already exists.';if(c==='42501'||c==='PGRST301')return'You don’t have permission to do that.';return(e&&e.message)||'Something went wrong while saving.'}
 async function persist(fn){if(MODE!=='cloud'){save();return true}try{await fn();return true}catch(e){console.error(e);toast('Not saved: '+friendly(e),'bad');try{await loadCloud()}catch(x){}refresh();return false}}
 async function fetchAll(table,order='id',asc=true,max=50000){const page=f=>SB.from(table).select('*',f?undefined:{count:'exact'}).order(order,{ascending:asc}).range(f,f+999);
  const first=await page(0);if(first.error)throw first.error;let out=first.data||[];const total=Math.min(first.count==null?out.length:first.count,max);
  const rest=[];for(let f=1000;f<total;f+=1000)rest.push(f);
- for(let i=0;i<rest.length;i+=4){const rs=await Promise.all(rest.slice(i,i+4).map(page));for(const r of rs){if(r.error)throw r.error;out=out.concat(r.data)}}
+ for(let i=0;i<rest.length;i+=6){const rs=await Promise.all(rest.slice(i,i+6).map(page));for(const r of rs){if(r.error)throw r.error;out=out.concat(r.data)}}
  if(first.count==null&&out.length===1000){for(let f=1000;f<max;f+=1000){const r=await page(f);if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break}}
  return out}
 /* a table that doesn't exist yet (database update not run) — the admin can still sign in */
 const missingTable=e=>!!e&&(e.code==='PGRST205'||e.code==='42P01'||/schema cache|does not exist/i.test(e.message||''));
 let DBUPDATE=false;
-async function loadSettingsCloud(){const{data,error}=await SB.from('crm_settings').select('*').eq('id',1).maybeSingle();if(error||!data)return;const st=S.settings;Object.assign(st,{crmName:data.crm_name,logo:data.logo,icon:data.icon,iconPng:data.icon_png,iconVersion:data.icon_version})}
+const SETLOAD=new WeakMap();
+async function loadSettingsCloud(force){if(!force&&SETLOAD.has(S.settings)&&Date.now()-SETLOAD.get(S.settings)<60000)return;const stt=S.settings;const{data,error}=await SB.from('crm_settings').select('*').eq('id',1).maybeSingle();if(error||!data)return;const st=S.settings;Object.assign(st,{crmName:data.crm_name,logo:data.logo,icon:data.icon,iconPng:data.icon_png,iconVersion:data.icon_version});SETLOAD.set(stt,Date.now())}
 function emptyS(){return{v:1,settings:{crmName:'MA Social CRM',adminName:'',adminUser:'',adminPass:'',avatar:null,logo:null,icon:null,iconVersion:1},clients:[],acts:[],mets:[],access:[],logs:[]}}
-async function loadCloud(){if(!ME)return;const st=S.settings;await loadSettingsCloud();Object.assign(st,{adminName:ME.name||'',avatar:ME.avatar||null,adminUser:ME.email});
- const[c,a,m,x,xp,l]=await Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_logins').catch(e=>{if(ME.role==='admin'&&missingTable(e)){DBUPDATE=true;return[]}throw e}),fetchAll('client_login_projects','login_id').catch(e=>{if(ME.role==='admin'&&missingTable(e))return[];throw e}),ME.role==='admin'?fetchAll('activity_logs','ts',false,3000):Promise.resolve([])]);
- S.clients=c.map(fromRow);S.acts=a.map(fromRow);S.mets=m.map(fromRow);S.access=x.map(r=>loginFromRow(r,xp.filter(p=>p.login_id===r.id)));S.logs=l.map(fromRow);}
+function fetchCore(){return Promise.all([fetchAll('clients'),fetchAll('daily_activities'),fetchAll('performance_metrics'),fetchAll('client_logins').catch(e=>({__err:e})),fetchAll('client_login_projects','login_id').catch(e=>({__err:e}))])}
+async function loadCloud(pre){if(!ME)return;const st=S.settings;
+ const[,[c,a,m,x0,xp0]]=await Promise.all([loadSettingsCloud(),pre||fetchCore()]);
+ const acc=(r,flag)=>{if(r&&r.__err){if(ME.role==='admin'&&missingTable(r.__err)){if(flag)DBUPDATE=true;return[]}throw r.__err}return r},x=acc(x0,true),xp=acc(xp0,false);
+ Object.assign(st,{adminName:ME.name||'',avatar:ME.avatar||null,adminUser:ME.email});
+ S.clients=c.map(fromRow);S.acts=a.map(fromRow);S.mets=m.map(fromRow);S.access=x.map(r=>loginFromRow(r,xp.filter(p=>p.login_id===r.id)))}
+/* audit log: up to 3 000 rows that only the Audit tab shows, so it is fetched the first time that tab opens */
+const LOGSDONE=new WeakSet();let LOGSP=null;
+function ensureLogs(){if(MODE!=='cloud'||!ME||ME.role!=='admin'||LOGSDONE.has(S))return null;if(LOGSP)return LOGSP;const SS=S;
+ LOGSP=fetchAll('activity_logs','ts',false,3000).then(l=>{if(S!==SS)return;const have=new Set(l.map(r=>r.id));S.logs=l.map(fromRow).concat(S.logs.filter(e=>!have.has(e.id)))}).catch(e=>{console.warn('logs',e);toast('Could not load the audit log: '+friendly(e),'bad')}).finally(()=>{LOGSDONE.add(SS);LOGSP=null;if(UI.route==='audit')refresh()});return LOGSP}
 /* ---- client logins: one email + password per login, any number of projects (= clients), each with its own visible platforms ---- */
 function loginFromRow(r,projects){return{id:r.id,userId:r.user_id,username:r.username,active:r.active,createdAt:r.created_at,projects:(projects||r.projects||[]).slice().sort((a,b)=>(a.created_at||0)-(b.created_at||0)).map(p=>({clientId:p.client_id,platforms:p.platforms||[]}))}}
 function normAccess(list){const out=[];for(const a of list||[]){if(a.projects){out.push(a);continue}const u=String(a.username||'').toLowerCase(),ex=out.find(x=>x.username.toLowerCase()===u);const pr={clientId:a.clientId,platforms:a.platforms||[]};if(ex)ex.projects.push(pr);else out.push({id:uid('x'),username:a.username,pass:a.pass,active:a.active!==false,createdAt:a.createdAt,projects:a.clientId?[pr]:[]})}return out}
@@ -567,22 +583,34 @@ const loginById=id=>S.access.find(a=>a.id===id);
 const loginsFor=cid=>S.access.filter(a=>a.projects.some(p=>p.clientId===cid));
 /* projects a login can actually open: the project still exists and at least one platform is enabled */
 const loginProjects=a=>a?a.projects.filter(p=>{const c=cById(p.clientId);return c&&p.platforms.some(x=>c.platforms.includes(x))}):[];
-async function afterAuth(){const{data:{user}}=await SB.auth.getUser();if(!user){ME=null;return false}
- const{data:prof}=await SB.from('profiles').select('*').eq('id',user.id).maybeSingle();
+async function afterAuth(){const{data:{session}}=await SB.auth.getSession();const user=session&&session.user;if(!user){ME=null;return false}
+ const core=fetchCore();core.catch(()=>{});
+ const[{data:prof},accRes]=await Promise.all([SB.from('profiles').select('*').eq('id',user.id).maybeSingle(),SB.from('client_logins').select('*').eq('user_id',user.id).maybeSingle()]);
  if(!prof){await SB.auth.signOut();throw new Error('This account has no access to the CRM.')}
  ME={id:user.id,email:user.email,role:prof.role,name:prof.name,avatar:prof.avatar};
- if(prof.role==='client'){const{data:acc,error:accErr}=await SB.from('client_logins').select('*').eq('user_id',user.id).maybeSingle();if(accErr&&missingTable(accErr)){ME=null;await SB.auth.signOut();throw new Error('The client portal is being updated. Please try again in a few minutes.')}if(!acc||!acc.active){ME=null;await SB.auth.signOut();throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
- await loadCloud();
+ if(prof.role==='client'){const{data:acc,error:accErr}=accRes;if(accErr&&missingTable(accErr)){ME=null;await SB.auth.signOut();throw new Error('The client portal is being updated. Please try again in a few minutes.')}if(!acc||!acc.active){ME=null;await SB.auth.signOut();throw new Error('Your access is currently deactivated. Please contact your account manager.')}}
+ await loadCloud(core);
  if(prof.role==='admin')SES={role:'admin'};else{const acc=S.access.find(a=>a.userId===user.id)||S.access[0];SES={role:'client',loginId:acc&&acc.id,clientId:(loginProjects(acc)[0]||{}).clientId}}return true}
 function setSes(v){SES=v;if(MODE==='cloud'&&!(v&&v.preview)){try{localStorage.removeItem(SKEY)}catch(e){}return}try{v?localStorage.setItem(SKEY,JSON.stringify(v)):localStorage.removeItem(SKEY)}catch(e){}}
 const cById=id=>S.clients.find(c=>c.id===id);
-function platformsOf(a){return Array.isArray(a&&a.platformIds)&&a.platformIds.length?[...new Set(a.platformIds.filter(p=>PL[p]))]:a&&a.platform?[a.platform]:[]} function platformLabel(a,allowed){const ps=platformsOf(a).filter(p=>!allowed||allowed.includes(p));return ps.map(p=>PL[p].n).join(' + ')||'—'}
-function log(action,entity,clientId,platform,details){const e={id:uid('l'),ts:Date.now(),admin:S.settings.adminName,action,entity,clientId:clientId||'',platform:platform||'',details:details||''};S.logs.push(e);if(MODE==='cloud')DB.ins('logs',e).catch(x=>console.warn('log',x))}
+function log(action,entity,clientId,platform,details){const e={id:uid('l'),ts:Date.now(),admin:S.settings.adminName,action,entity,clientId:clientId||'',platform:platform||'',details:details||''};S.logs.push(e);if(MODE==='cloud'){LOGQ.push(e);if(!LOGT)LOGT=setTimeout(flushLogs,40)}}
+let LOGQ=[],LOGT=0;
+function flushLogs(){LOGT=0;const q=LOGQ;LOGQ=[];if(q.length)DB.ins('logs',q).catch(x=>console.warn('log',x))}
+addEventListener('pagehide',flushLogs);
 
 /* ================= calculations (all derived from daily records) ================= */
-function actsIn(f={}){return S.acts.filter(a=>{const ps=platformsOf(a);return(!f.client||a.clientId===f.client)&&(!f.platform||ps.includes(f.platform))&&(!f.platforms||ps.some(p=>f.platforms.includes(p)))&&(!f.type||a.type===f.type)&&(!f.from||a.date>=f.from)&&(!f.to||a.date<=f.to)})}
+function actsIn(f={}){return S.acts.filter(a=>(!f.client||a.clientId===f.client)&&(!f.platform||a.platform===f.platform)&&(!f.platforms||f.platforms.includes(a.platform))&&(!f.type||a.type===f.type)&&(!f.from||a.date>=f.from)&&(!f.to||a.date<=f.to))}
 function metsIn(f={}){return S.mets.filter(m=>(!f.client||m.clientId===f.client)&&(!f.platform||m.platform===f.platform)&&(!f.platforms||f.platforms.includes(m.platform))&&(!f.from||m.from>=f.from)&&(!f.to||m.to<=f.to))}
-function sumTypes(list){const o={total:0};TIDS.forEach(t=>o[t]=0);list.forEach(a=>{o[a.type]=(o[a.type]||0)+(+a.qty||0);o.total+=+a.qty||0});o.posts=o.image+o.carousel;o.reels=o.reel;o.videos=o.short+o.long+o.live;o.stories=o.story;return o}
+/* One activity published on several platforms is saved as one row per platform sharing a group_id.
+   Counting a list of rows therefore counts each (group, content type) ONCE; rows without a group_id (all older records) count exactly as before. */
+function sumTypes(list){const o={total:0};TIDS.forEach(t=>o[t]=0);const seen={};list.forEach(a=>{const q=+a.qty||0;if(a.groupId){const k=a.groupId+'|'+a.type;if(k in seen){if(q>seen[k]){const d=q-seen[k];o[a.type]=(o[a.type]||0)+d;o.total+=d;seen[k]=q}return}seen[k]=q}o[a.type]=(o[a.type]||0)+q;o.total+=q});o.posts=o.image+o.carousel;o.reels=o.reel;o.videos=o.short+o.long+o.live;o.stories=o.story;return o}
+/* ---- activities (one entry = all platform rows saved together) ---- */
+function entriesOf(list){const allBy={};S.acts.forEach(a=>{if(a.groupId)(allBy[a.groupId]=allBy[a.groupId]||[]).push(a)});const m=new Map();list.forEach(a=>{const k=a.groupId||a.id;let e=m.get(k);if(!e){const all=a.groupId?allBy[a.groupId]||[a]:[a];e={key:k,first:a,rows:[],all,platforms:[...new Set(all.map(x=>x.platform))].sort((x,y)=>PIDS.indexOf(x)-PIDS.indexOf(y))};m.set(k,e)}e.rows.push(a)});return[...m.values()]}
+function entryLines(e){const t={};e.all.forEach(x=>{t[x.type]=Math.max(t[x.type]||0,+x.qty||0)});return TIDS.filter(k=>t[k]).map(k=>[k,t[k]])}
+const entryText=e=>entryLines(e).map(([t,q])=>q+' × '+tn(t,e.platforms.length===1?e.platforms[0]:'')).join(', ');
+const entryNames=e=>e.platforms.map(p=>PL[p]?PL[p].n:p).join(' + ');
+const entryProofRow=e=>e.all.find(x=>x.hasProof)||e.first;
+const platChips=(ps,sz=22)=>`<span class="pstack">${ps.map(p=>pIcon(p,sz)).join('')}</span>`;
 const MF=['reach','views','newFollowers','likes','comments','shares'];
 function sumMets(list){const o={n:list.length,has:{}};MF.forEach(k=>{o[k]=0;o.has[k]=false});let es=0,en=0;const L={};list.forEach(m=>{MF.forEach(k=>{if(m[k]!=null&&m[k]!==''){o[k]+=+m[k];o.has[k]=true}});if(m.er!=null&&m.er!==''){es+=+m.er;en++}if(m.followersTotal!=null&&m.followersTotal!==''){const k=m.clientId+'|'+m.platform;if(!L[k]||L[k].to<m.to)L[k]=m}});o.er=en?es/en:null;const lv=Object.values(L);o.followers=lv.length?lv.reduce((s,m)=>s+(+m.followersTotal),0):null;o.engagement=o.likes+o.comments+o.shares;o.has.engagement=o.has.likes||o.has.comments||o.has.shares;return o}
 const mv=(M,k)=>k==='er'?(M.er!=null?M.er.toFixed(2)+'%':'—'):k==='followers'?(M.followers!=null?fmt(M.followers):'—'):(M.has[k]?fmt(M[k]):'—');
@@ -677,7 +705,7 @@ function refresh(){const y=scrollY;render();scrollTo(0,y)}
 addEventListener('hashchange',()=>{if(SES&&SES.role==='admin'){render();scrollTo(0,0)}});
 
 /* ================= view: overview ================= */
-const UI={period:'all',sumMonth:ym(today()),cq:'',cm:{},af:{client:'',platform:'',type:'',from:'',to:'',q:'',lim:40},pf:{client:'',platform:'',kind:'',from:'',to:''},an:{client:'',platform:'',from:'',to:''},au:{action:'',client:'',lim:60},rep:{type:'monthly',client:'',platform:'',period:'monthly',date:today(),month:ym(today()),year:today().slice(0,4),from:addD(today(),-29),to:today()},lastRep:null,pm:ym(today())};
+const UI={period:'all',sumMonth:ym(today()),cq:'',cm:{},af:{client:'',platform:'',type:'',from:'',to:'',q:'',lim:40},pf:{client:'',platform:'',kind:'',from:'',to:''},an:{client:'',platform:'',from:'',to:''},au:{action:'',client:'',lim:60},rep:{type:'cmr',client:'',platform:'',period:'monthly',date:today(),month:ym(today()),year:today().slice(0,4),from:addD(today(),-29),to:today()},lastRep:null,pm:ym(today())};
 function statCard(label,val,icon,color,sub,delta,vs){return`<div class="card stat" style="--c:${color}"><div class="si">${I(icon)}</div><div><p>${label}</p><b ${val!=null?`data-count="${val}"`:''}>${val!=null?'0':'—'}</b>${delta&&delta.t!=='—'?`<span class="dl ${delta.c}">${delta.t} vs ${vs||'previous month'}</span>`:''}${sub?`<small>${sub}</small>`:''}</div></div>`}
 function vOverview(){
  const r=periodRange(UI.period),A=sumTypes(actsIn(r)),M=sumMets(metsIn(r)),np=S.clients.reduce((n,c)=>n+c.platforms.length,0);
@@ -704,7 +732,7 @@ function vClient(id){const c=cById(id);if(!c)return`<a class="back" href="#overv
  const k=UI.cm[id]||ym(today()),[a,b]=monthR(k),[pa,pb,cl]=cmpR(k);
  const acts=actsIn({client:id,from:a,to:b}),A=sumTypes(acts),P=sumTypes(actsIn({client:id,from:pa,to:pb})),M=sumMets(metsIn({client:id,from:a,to:b})),PM=sumMets(metsIn({client:id,from:pa,to:pb}));
  const hasPA=P.total>0,accs=loginsFor(id);
- const plat=c.platforms.map(p=>{const pa_=sumTypes(acts.filter(x=>platformsOf(x).includes(p))),pm=sumMets(metsIn({client:id,platform:p,from:a,to:b}));const types=TIDS.filter(t=>pa_[t]>0);
+ const plat=c.platforms.map(p=>{const pa_=sumTypes(acts.filter(x=>x.platform===p)),pm=sumMets(metsIn({client:id,platform:p,from:a,to:b}));const types=TIDS.filter(t=>pa_[t]>0);
   return`<div class="card pcard click" data-act="openPlat" data-id="${id}" data-p="${p}" role="link" tabindex="0" aria-label="Open ${PL[p].n} details"><div class="pch">${pIcon(p,34)}<b>${PL[p].n}</b><span class="pill acc">${fmt(pa_.total)} item${pa_.total===1?'':'s'}</span><span class="chev">${I('chev')}</span></div>
   <div class="kv">${types.length?types.map(t=>`<div><small>${esc(tn(t,p))}</small><b>${fmt(pa_[t])}</b></div>`).join(''):'<div style="grid-column:1/-1"><small>No content recorded this month</small></div>'}</div>
   <div class="kv">${[['reach','Reach'],['views','Views'],['newFollowers',ML('newFollowers',p)],['likes','Likes'],['comments','Comments'],['shares','Shares']].map(([f,l])=>`<div class="${pm.has[f]?'':'na'}"><small>${l}</small><b>${mv(pm,f)}</b></div>`).join('')}</div>
@@ -718,7 +746,7 @@ function vClient(id){const c=cById(id);if(!c)return`<a class="back" href="#overv
  <div class="hero" style="margin-top:20px"><div><h2 style="font-size:20px">${mLabel(k)}</h2><p>Totals calculated from ${acts.length} daily record${acts.length===1?'':'s'}</p></div><span class="sp"></span><select data-cm="${id}" style="width:auto;min-height:40px" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${statCard('Posts',A.posts,'post','#2346d8','',chg(A.posts,P.posts,hasPA),cl)}${statCard('Reels',A.reels,'reel','#E1306C','',chg(A.reels,P.reels,hasPA),cl)}${statCard('Videos',A.videos,'video','#D97706','',chg(A.videos,P.videos,hasPA),cl)}${statCard('Stories',A.stories,'story','#0d8a4e','',chg(A.stories,P.stories,hasPA),cl)}${statCard('Total content',A.total,'layers','#0e7490','',chg(A.total,P.total,hasPA),cl)}${statCard('Reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'':'Not entered',M.has.reach?chg(M.reach,PM.reach,PM.has.reach):null,cl)}${statCard('Views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'':'Not entered',M.has.views?chg(M.views,PM.views,PM.has.views):null,cl)}${statCard(c.platforms.length===1&&c.platforms[0]==='youtube'?'Subscribers gained':'New followers',M.has.newFollowers?M.newFollowers:null,'fol','#7c2d12',M.has.newFollowers?'Daily increases, summed':'Not entered')}</div>
  <h3 style="margin:22px 0 4px;font-size:17px">By platform</h3><p class="hint" style="margin:0 0 12px">Click a platform to open its full details.</p><div class="pgrid">${plat}</div>
- <div class="card" style="margin-top:18px"><div class="ch"><h2>Daily log · ${mLabel(k)}</h2><span class="sp"></span><a class="btn sm" href="#activity" data-act="histClient" data-id="${id}">Full history</a></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(byDay[d].reduce((s,x)=>s+x.qty,0))}</span></div>${byDay[d].sort((x,y)=>x.platform.localeCompare(y.platform)).map(x=>actRow(x)).join('')}</div>`).join(''):'<div class="empty"><b>Nothing recorded this month</b>Add today’s work with “Daily activity”.</div>'}</div>`}
+ <div class="card" style="margin-top:18px"><div class="ch"><h2>Daily log · ${mLabel(k)}</h2><span class="sp"></span><a class="btn sm" href="#activity" data-act="histClient" data-id="${id}">Full history</a></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(sumTypes(byDay[d]).total)}</span></div>${entriesOf(byDay[d]).map(e=>entRow(e)).join('')}</div>`).join(''):'<div class="empty"><b>Nothing recorded this month</b>Add today’s work with “Daily activity”.</div>'}</div>`}
 const GI={posts:'post',reels:'reel',videos:'video',stories:'story',other:'layers'};
 function vPlat(id,p){const c=cById(id);if(!c||!PL[p])return`<a class="back" href="#overview">${I('back')} Dashboard</a><div class="card empty"><b>Not found</b>This client or platform no longer exists.</div>`;
  const k=UI.cm[id]||ym(today()),[a,b]=monthR(k),[pa,pb,cl]=cmpR(k),f={client:id,platform:p};
@@ -738,20 +766,21 @@ function vPlat(id,p){const c=cById(id);if(!c||!PL[p])return`<a class="back" href
  <div class="two2">
  <div class="card"><div class="ch"><h2>Content types this month</h2></div>${types.length?`<div class="cb"><div class="kv">${types.map(t=>`<div><small>${esc(tn(t,p))}</small><b>${fmt(A[t])}</b></div>`).join('')}</div></div>`:'<div class="empty">No content recorded this month.</div>'}</div>
  <div class="card"><div class="ch"><h2>Last 6 months</h2></div><div class="scroll"><table class="tbl stack"><thead><tr><th>Month</th><th class="n">Content</th>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<th class="n">${ML(m,p)}</th>`).join('')}</tr></thead><tbody>${months.map(mk=>{const[x,y]=monthR(mk),aa=sumTypes(actsIn({...f,from:x,to:y})),mm=sumMets(metsIn({...f,from:x,to:y}));return`<tr><td>${mLabel(mk)}</td><td class="n"><b>${fmt(aa.total)}</b></td>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<td class="n">${mv(mm,m)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div></div>
- <div class="card" style="margin-top:18px"><div class="ch"><h2>${PL[p].n} daily log · ${mLabel(k)}</h2></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(byDay[d].reduce((s,x)=>s+x.qty,0))}</span></div>${byDay[d].map(x=>actRow(x)).join('')}</div>`).join(''):`<div class="empty"><b>Nothing recorded on ${PL[p].n} this month</b>Use “Daily activity” to add today’s work.</div>`}</div>`}
+ <div class="card" style="margin-top:18px"><div class="ch"><h2>${PL[p].n} daily log · ${mLabel(k)}</h2></div>${days.length?days.map(d=>`<div class="day"><div class="dh">${dLong(d)}<span>· ${(n=>fmt(n)+(n===1?' item':' items'))(sumTypes(byDay[d]).total)}</span></div>${entriesOf(byDay[d]).map(e=>entRow(e)).join('')}</div>`).join(''):`<div class="empty"><b>Nothing recorded on ${PL[p].n} this month</b>Use “Daily activity” to add today’s work.</div>`}</div>`}
 async function getProof(a){if(a.proof&&!(a.proofExp&&Date.now()>a.proofExp))return a.proof;if(!a.hasProof||MODE!=='cloud')return a.proof;let{data}=await SB.from('activity_proofs').select('image,storage_path').eq('activity_id',a.id).maybeSingle();
  if(data&&!data.image&&data.storage_path){const s=await SB.storage.from(PB).createSignedUrl(data.storage_path,3600);a.proofPath=data.storage_path;a.proofExp=Date.now()+3300e3;data={image:s.data?s.data.signedUrl:null}}a.proof=data?data.image:null;return a.proof}
 const proofEl=(x,sz)=>x.proof?`<img class="thumb" src="${x.proof}"${sz?` style="vertical-align:middle;width:${sz}px;height:${sz}px"`:''} alt="Proof" data-act="proof" data-id="${x.id}">`:x.hasProof?`<button class="ib" data-act="proof" data-id="${x.id}" aria-label="View proof" title="View proof">${I('img')}</button>`:'';
-function actRow(x){return`<div class="de"><span class="cell-p">${platformsOf(x).map(p=>pIcon(p,22)).join('')}</span><div class="t"><b>${x.qty} × ${esc(tn(x.type,x.platform))}</b><span>${esc(x.desc||PL[x.platform].n)}${x.url&&/^https?:\/\//.test(x.url)?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">link</a>`:''}</span></div>${proofEl(x)}<button class="ib" data-act="editAct" data-id="${x.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${x.id}" aria-label="Delete">${I('trash')}</button></div>`}
+function actRow(x){return`<div class="de">${pIcon(x.platform,26)}<div class="t"><b>${x.qty} × ${esc(tn(x.type,x.platform))}</b><span>${esc(x.desc||PL[x.platform].n)}${x.url&&/^https?:\/\//.test(x.url)?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">link</a>`:''}</span></div>${proofEl(x)}<button class="ib" data-act="editAct" data-id="${x.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${x.id}" aria-label="Delete">${I('trash')}</button></div>`}
+function entRow(e){const x=entryProofRow(e),a=e.first,u=a.url&&/^https?:\/\//.test(a.url)?` · <a href="${esc(a.url)}" target="_blank" rel="noopener">link</a>`:'';return`<div class="de">${platChips(e.platforms,26)}<div class="t"><b>${esc(entryText(e))}</b><span>${esc(entryNames(e))}${a.desc?' · '+esc(a.desc):''}${u}</span></div>${proofEl(x)}<button class="ib" data-act="editAct" data-id="${a.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${a.id}" aria-label="Delete">${I('trash')}</button></div>`}
 
 /* ================= view: activity history ================= */
 function clientOpts(sel,all='All clients'){return(all!=null?opt('',all,sel):'')+S.clients.map(c=>opt(c.id,c.name,sel)).join('')}
 function platOpts(sel,all='All platforms',list=PIDS){return(all!=null?opt('',all,sel):'')+list.map(p=>opt(p,PL[p].n,sel)).join('')}
-function vActivity(){const f=UI.af,q=f.q.trim().toLowerCase();let L=actsIn({client:f.client,platform:f.platform,type:f.type,from:f.from,to:f.to});if(q)L=L.filter(a=>(a.desc+' '+a.url+' '+(cById(a.clientId)||{}).name).toLowerCase().includes(q));L.sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);const T=sumTypes(L);
+function vActivity(){const f=UI.af,q=f.q.trim().toLowerCase();let L=actsIn({client:f.client,platform:f.platform,type:f.type,from:f.from,to:f.to});if(q)L=L.filter(a=>(a.desc+' '+a.url+' '+(cById(a.clientId)||{}).name).toLowerCase().includes(q));L.sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);const T=sumTypes(L),E=entriesOf(L);
  return`<div class="card"><div class="ch"><h2>Daily activity history</h2><span class="sp"></span><button class="btn pri" data-act="addAct">${I('plus')} Add daily activity</button></div>
  <div class="filters" id="afl"><label>Client<select data-f="client">${clientOpts(f.client)}</select></label><label>Platform<select data-f="platform">${platOpts(f.platform)}</select></label><label>Content type<select data-f="type">${opt('','All types',f.type)}${TIDS.map(t=>opt(t,TYP[t].n,f.type)).join('')}</select></label><label>From<input type="date" data-f="from" value="${f.from}"></label><label>To<input type="date" data-f="to" value="${f.to}"></label><label>Search<input data-f="q" value="${esc(f.q)}" placeholder="Description or link"></label></div>
- <div class="sumline"><span><b>${fmt(L.length)}</b> records</span><span><b>${fmt(T.total)}</b> items</span><span>Posts <b>${fmt(T.posts)}</b></span><span>Reels <b>${fmt(T.reels)}</b></span><span>Videos <b>${fmt(T.videos)}</b></span><span>Stories <b>${fmt(T.stories)}</b></span>${f.client||f.platform||f.type||f.from||f.to||f.q?`<button class="lnk" data-act="clearAf" style="padding:0">Clear filters</button>`:''}</div>
- ${L.length?`<table class="tbl stack"><thead><tr><th>Date</th><th>Client</th><th>Platform</th><th>Content type</th><th class="n">Qty</th><th>Details</th><th>Added by</th><th></th></tr></thead><tbody>${L.slice(0,f.lim).map(a=>{const c=cById(a.clientId);return`<tr><td style="white-space:nowrap">${dLabel(a.date)}</td><td><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c?c.name:'—')}</b></div></td><td><span class="cell-p">${platformsOf(a).map(p=>pIcon(p,18)+PL[p].n).join(' + ')}</span></td><td>${esc(tn(a.type,a.platform))}</td><td class="n"><b>${a.qty}</b></td><td>${esc(a.desc)}${a.url&&/^https?:\/\//.test(a.url)?` <a href="${esc(a.url)}" target="_blank" rel="noopener">${I('link')}</a>`:''}${a.proof||a.hasProof?' '+proofEl(a,28):''}</td><td style="white-space:nowrap;color:var(--mut);font-size:13px">${esc(a.by)}${a.editedAt?' · edited':''}</td><td class="tact"><button class="ib" data-act="editAct" data-id="${a.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${a.id}" aria-label="Delete">${I('trash')}</button></td></tr>`}).join('')}</tbody></table>${L.length>f.lim?`<div class="more"><button class="btn" data-act="moreAf">Show more (${fmt(L.length-f.lim)} remaining)</button></div>`:''}`:'<div class="empty"><b>No records match these filters</b>Try widening the dates or clearing filters.</div>'}</div>`}
+ <div class="sumline"><span><b>${fmt(E.length)}</b> ${E.length===1?'activity':'activities'}</span><span><b>${fmt(T.total)}</b> items</span><span>Posts <b>${fmt(T.posts)}</b></span><span>Reels <b>${fmt(T.reels)}</b></span><span>Videos <b>${fmt(T.videos)}</b></span><span>Stories <b>${fmt(T.stories)}</b></span>${f.client||f.platform||f.type||f.from||f.to||f.q?`<button class="lnk" data-act="clearAf" style="padding:0">Clear filters</button>`:''}</div>
+ ${E.length?`<table class="tbl stack"><thead><tr><th>Date</th><th>Client</th><th>Platforms</th><th>Content</th><th>Details</th><th>Added by</th><th></th></tr></thead><tbody>${E.slice(0,f.lim).map(e=>{const a=e.first,c=cById(a.clientId),pr=entryProofRow(e);return`<tr><td style="white-space:nowrap">${dLabel(a.date)}</td><td><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c?c.name:'—')}</b></div></td><td><span class="cell-p">${platChips(e.platforms,22)}<span>${esc(entryNames(e))}</span></span></td><td style="min-width:130px"><b>${esc(entryText(e))}</b></td><td>${esc(a.desc)}${a.url&&/^https?:\/\//.test(a.url)?` <a href="${esc(a.url)}" target="_blank" rel="noopener">${I('link')}</a>`:''}${pr.proof||pr.hasProof?' '+proofEl(pr,28):''}</td><td style="white-space:nowrap;color:var(--mut);font-size:13px">${esc(a.by)}${e.rows.some(x=>x.editedAt)?' · edited':''}</td><td class="tact"><button class="ib" data-act="editAct" data-id="${a.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delAct" data-id="${a.id}" aria-label="Delete">${I('trash')}</button></td></tr>`}).join('')}</tbody></table>${E.length>f.lim?`<div class="more"><button class="btn" data-act="moreAf">Show more (${fmt(E.length-f.lim)} remaining)</button></div>`:''}`:'<div class="empty"><b>No records match these filters</b>Try widening the dates or clearing filters.</div>'}</div>`}
 
 /* ================= view: performance ================= */
 function vPerformance(){const f=UI.pf;let L=metsIn({client:f.client,platform:f.platform,from:f.from,to:f.to});if(f.kind)L=L.filter(m=>m.kind===f.kind);L.sort((a,b)=>b.to.localeCompare(a.to)||b.createdAt-a.createdAt);
@@ -761,11 +790,12 @@ function vPerformance(){const f=UI.pf;let L=metsIn({client:f.client,platform:f.p
  ${L.length?`<div class="scroll"><table class="tbl stack"><thead><tr><th>Period</th><th>Client</th><th>Platform</th><th class="n">Reach</th><th class="n">Views</th><th class="n">New followers</th><th class="n">Followers now</th><th class="n">Likes</th><th class="n">Comments</th><th class="n">Shares</th><th class="n">ER</th><th></th></tr></thead><tbody>${L.slice(0,120).map(m=>{const c=cById(m.clientId),o=sumMets([m]);return`<tr><td style="white-space:nowrap">${m.kind==='daily'?dLabel(m.from):rangeLabel(m.from,m.to)}<br><span class="mt ${m.kind==='daily'?'d':'p'}">${m.kind==='daily'?'Single day':'Period'}</span></td><td><div class="cell-c"><img src="${clientLogo(c)}" alt=""><b>${esc(c?c.name:'—')}</b></div></td><td><span class="cell-p">${pIcon(m.platform,20)}${PL[m.platform].n}</span></td><td class="n">${mv(o,'reach')}</td><td class="n">${mv(o,'views')}</td><td class="n">${mv(o,'newFollowers')}</td><td class="n">${mv(o,'followers')}</td><td class="n">${mv(o,'likes')}</td><td class="n">${mv(o,'comments')}</td><td class="n">${mv(o,'shares')}</td><td class="n">${mv(o,'er')}</td><td class="tact"><button class="ib" data-act="editMet" data-id="${m.id}" aria-label="Edit">${I('edit')}</button><button class="ib del" data-act="delMet" data-id="${m.id}" aria-label="Delete">${I('trash')}</button></td></tr>`}).join('')}</tbody></table></div>${L.length>120?`<p class="hint" style="padding:12px 18px">Showing the latest 120 of ${fmt(L.length)} records — narrow the filters to see others.</p>`:''}`:'<div class="empty"><b>No performance records match</b>Add reach, views and follower figures with “Add performance”.</div>'}</div>`}
 
 /* ================= reports ================= */
-const RTYPES=[['individual','Individual client report'],['all','All clients summary'],['platform','Platform-wise report'],['daily','Daily activity report'],['weekly','Weekly report'],['monthly','Monthly report'],['yearly','Yearly report'],['custom','Custom date range']];
+const RTYPES=[['cmr','Client monthly report (short)'],['individual','Individual client report'],['all','All clients summary'],['platform','Platform-wise report'],['daily','Daily activity report'],['weekly','Weekly report'],['monthly','Monthly report'],['yearly','Yearly report'],['custom','Custom date range']];
 function repRange(r){if(r.period==='daily')return[r.date,r.date];if(r.period==='weekly')return weekR(r.date);if(r.period==='monthly')return monthR(r.month);if(r.period==='yearly')return[r.year+'-01-01',r.year+'-12-31'];return[r.from,r.to]}
 function prevRange(a,b,per){if(per==='daily')return[addD(a,-1),addD(a,-1)];if(per==='weekly')return[addD(a,-7),addD(b,-7)];if(per==='monthly')return monthR(prevMonth(ym(a)));if(per==='yearly'){const y=+a.slice(0,4)-1;return[y+'-01-01',y+'-12-31']}const L=daysBetween(a,b)+1;return[addD(a,-L),addD(a,-1)]}
 function perLabel(a,b,per){if(per==='daily')return dLong(a);if(per==='weekly')return'Week of '+rangeLabel(a,b);if(per==='monthly')return mLabel(ym(a));if(per==='yearly')return'Year '+a.slice(0,4);return rangeLabel(a,b)}
 function buildReport(cfg){
+ if(cfg.type==='cmr')return buildCMR(cfg);
  const[from,to]=[cfg.from,cfg.to],client=cfg.client?cById(cfg.client):null,lim=cfg.platforms||(cfg.platform?[cfg.platform]:null);
  const f={client:cfg.client||'',platforms:lim,from,to},[pa,pb]=prevRange(from,to,cfg.period),pf={...f,from:pa,to:pb};
  const acts=actsIn(f),mets=metsIn(f),pacts=actsIn(pf),pmets=metsIn(pf),A=sumTypes(acts),M=sumMets(mets),PA=sumTypes(pacts),PM=sumMets(pmets);
@@ -773,16 +803,15 @@ function buildReport(cfg){
  let plats=[...new Set(cl.flatMap(c=>c.platforms))];if(lim)plats=plats.filter(p=>lim.includes(p));plats.sort((x,y)=>PIDS.indexOf(x)-PIDS.indexOf(y));
  const K=(l,c,p,hc,hp)=>({l,cur:hc?c:null,prev:hp?p:null,ch:chg(c,p,hc&&hp)});
  const kpis=[K('Total content',A.total,PA.total,true,hasPA),K('Posts (image + carousel)',A.posts,PA.posts,true,hasPA),K('Reels',A.reels,PA.reels,true,hasPA),K('Videos (short, long, live)',A.videos,PA.videos,true,hasPA),K('Stories',A.stories,PA.stories,true,hasPA),...[['reach','Reach'],['views','Views'],['newFollowers','New followers'],['likes','Likes'],['comments','Comments'],['shares','Shares']].map(([k,l])=>K(l,M[k],PM[k],M.has[k],PM.has[k]))];
- const byPlat=plats.map(p=>({p,A:sumTypes(acts.filter(a=>platformsOf(a).includes(p))),M:sumMets(mets.filter(m=>m.platform===p))}));
+ const byPlat=plats.map(p=>({p,A:sumTypes(acts.filter(a=>a.platform===p)),M:sumMets(mets.filter(m=>m.platform===p))}));
  const byClient=client?null:cl.map(c=>({c,A:sumTypes(acts.filter(a=>a.clientId===c.id)),M:sumMets(mets.filter(m=>m.clientId===c.id))}));
  const months=monthsIn(from,to),byMonth=months.length>1?months.map(k=>{const[x,y]=monthR(k),a2=x<from?from:x,b2=y>to?to:y;return{k,A:sumTypes(acts.filter(a=>a.date>=a2&&a.date<=b2)),M:sumMets(mets.filter(m=>m.from>=a2&&m.to<=b2))}}):null;
  const dd={};acts.forEach(a=>{(dd[a.date]=dd[a.date]||[]).push(a)});
- const daily=Object.keys(dd).sort().map(d=>{const parts={};dd[d].forEach(a=>{platformsOf(a).filter(p=>!lim||lim.includes(p)).forEach(p=>{const k=PL[p].n;parts[k]=parts[k]||{};const t=tn(a.type,p);parts[k][t]=(parts[k][t]||0)+a.qty})});return{d,total:dd[d].reduce((s,a)=>s+a.qty,0),txt:Object.entries(parts).map(([p,o])=>p+': '+Object.entries(o).map(([t,q])=>q+' '+t).join(', ')).join(' · ')}});
+ const daily=Object.keys(dd).sort().map(d=>{const parts={};dd[d].forEach(a=>{const k=PL[a.platform].n;parts[k]=parts[k]||{};const t=tn(a.type,a.platform);parts[k][t]=(parts[k][t]||0)+a.qty});return{d,total:sumTypes(dd[d]).total,txt:Object.entries(parts).map(([p,o])=>p+': '+Object.entries(o).map(([t,q])=>q+' '+t).join(', ')).join(' · ')}});
  const title=RTYPES.find(r=>r[0]===cfg.type)[1].replace(' report','').replace(/^./,s=>s.toUpperCase())+' report';
  return{cfg,title:cfg.type==='custom'?'Custom date range report':cfg.type==='all'?'All clients summary report':title,from,to,periodLabel:perLabel(from,to,cfg.period),prevLabel:perLabel(pa,pb,cfg.period),client,plats,kpis,byPlat,byClient,byMonth,daily,acts,hasPA,hasPM,A,M}}
-function compactMonthly(R){const rows=[];const add=(label,value)=>{if(value!=null&&value!=='')rows.push([label,typeof value==='string'&&value.endsWith('%')?value:fmt(value)])};if(R.A.reels>0)add('Total Reels Published',R.A.reels);if(R.A.posts>0)add('Total Posts Published',R.A.posts);if(R.A.stories>0)add('Total Stories Published',R.A.stories);if(R.A.videos>0)add('Total Videos Published',R.A.videos);TIDS.filter(t=>!['reel','image','carousel','story','short','long','live'].includes(t)&&R.A[t]>0).forEach(t=>add(TYP[t].n+' Published',R.A[t]));add('Total Platforms Managed',R.plats.length);if(R.M.has.reach)add('Total Reach',R.M.reach);if(R.M.has.views)add('Total Views',R.M.views);if(R.M.has.newFollowers)add('New Followers',R.M.newFollowers);if(R.M.has.likes)add('Likes',R.M.likes);if(R.M.has.comments)add('Comments',R.M.comments);if(R.M.has.shares)add('Shares',R.M.shares);if(R.M.er!=null)add('Average Engagement Rate',R.M.er.toFixed(2)+'%');return rows}
-function isCompactMonthly(R){return !!(R&&R.client&&R.cfg&&R.cfg.period==='monthly')}
-function repHTML(R){const plats=R.plats;if(isCompactMonthly(R)){const rows=compactMonthly(R);return `<div class="rep" id="repDoc"><div class="rh"><div class="rb"><img src="${brandLogo()}" alt=""><div><b>${esc(S.settings.crmName)}</b><span>Monthly social media report</span></div></div><div class="rt"><h2>Monthly Report</h2><p>${esc(R.periodLabel)}</p></div></div><div class="rc"><img src="${clientLogo(R.client)}" alt=""><div><b>${esc(R.client.name)}</b><span>${esc(R.client.company||'')}</span></div><div class="rpl">${R.plats.map(p=>`<span class="cell-p">${pIcon(p,20)}<span style="font-size:13px">${PL[p].n}</span></span>`).join('')}</div></div><h4>Performance Summary</h4>${rows.length?`<div class="scroll"><table class="tbl"><tbody>${rows.map(x=>`<tr><td>${esc(x[0])}</td><td class="n"><b>${esc(x[1])}</b></td></tr>`).join('')}</tbody></table></div>`:`<p class="note">No activity or performance figures were recorded for this month.</p>`}<p class="foot">Generated ${tLabel(Date.now())}. Figures reflect recorded CRM data only.</p></div>`}const ctTypes=TIDS.filter(t=>R.byPlat.some(x=>x.A[t]>0));
+function repHTML(R){if(R.kind==='cmr')return cmrHTML(R);const plats=R.plats;
+ const ctTypes=TIDS.filter(t=>R.byPlat.some(x=>x.A[t]>0));
  return`<div class="rep" id="repDoc"><div class="rh"><div class="rb"><img src="${brandLogo()}" alt=""><div><b>${esc(S.settings.crmName)}</b><span>Social media management report</span></div></div><div class="rt"><h2>${esc(R.title)}</h2><p>${esc(R.periodLabel)}</p></div></div>
  ${R.client?`<div class="rc"><img src="${clientLogo(R.client)}" alt=""><div><b>${esc(R.client.name)}</b><span>${esc(R.client.company||'')}</span></div><div class="rpl">${plats.map(p=>`<span class="cell-p">${pIcon(p,20)}<span style="font-size:13px">${PL[p].n}</span></span>`).join('')}</div></div>`:`<div class="rc"><div><b>All clients</b><span>${S.clients.length} clients · ${plats.length} platforms</span></div><div class="rpl">${plats.map(p=>pIcon(p,20)).join('')}</div></div>`}
  <h4>Summary</h4><div class="scroll"><table class="tbl"><thead><tr><th>Metric</th><th class="n">This period</th><th class="n">Previous period</th><th class="n">Change</th></tr></thead><tbody>${R.kpis.map(k=>`<tr><td>${k.l}</td><td class="n"><b>${k.cur!=null?fmt(k.cur):'—'}</b></td><td class="n">${k.prev!=null?fmt(k.prev):'—'}</td><td class="n ${k.ch.c}">${k.ch.t}</td></tr>`).join('')}</tbody></table></div>
@@ -793,19 +822,20 @@ function repHTML(R){const plats=R.plats;if(isCompactMonthly(R)){const rows=compa
  ${R.byMonth?`<h4>Monthly totals</h4><div class="scroll"><table class="tbl"><thead><tr><th>Month</th><th class="n">Posts</th><th class="n">Reels</th><th class="n">Videos</th><th class="n">Stories</th><th class="n">Total content</th><th class="n">Reach</th><th class="n">Views</th><th class="n">New followers</th></tr></thead><tbody>${R.byMonth.map(x=>`<tr><td>${mLabel(x.k)}</td><td class="n">${fmt(x.A.posts)}</td><td class="n">${fmt(x.A.reels)}</td><td class="n">${fmt(x.A.videos)}</td><td class="n">${fmt(x.A.stories)}</td><td class="n"><b>${fmt(x.A.total)}</b></td><td class="n">${mv(x.M,'reach')}</td><td class="n">${mv(x.M,'views')}</td><td class="n">${mv(x.M,'newFollowers')}</td></tr>`).join('')}</tbody></table></div>`:''}
  <h4>Daily activity summary</h4>${R.daily.length?`<table class="tbl stack"><thead><tr><th>Date</th><th>Published</th><th class="n">Items</th></tr></thead><tbody>${R.daily.slice(-62).reverse().map(d=>`<tr><td style="white-space:nowrap">${dLabel(d.d)}</td><td>${esc(d.txt)}</td><td class="n"><b>${d.total}</b></td></tr>`).join('')}</tbody></table>${R.daily.length>62?`<p class="note">Showing the latest 62 of ${R.daily.length} active days. PDF and Excel include every day.</p>`:''}`:'<p class="note">No daily activity in this period.</p>'}
  <p class="foot">Generated ${tLabel(Date.now())} by ${esc(S.settings.crmName)}. All content totals are calculated automatically from saved daily activity records.</p></div>`}
-function vReports(){const r=UI.rep;const need=r.period;
+function vReports(){const r=UI.rep;const need=r.type==='cmr'?'monthly':r.period;
  return`<div class="card"><div class="ch"><h2>Report generator</h2><p class="sub">Every figure is calculated from saved daily records. Download as PDF or Excel to share with clients.</p></div><form class="cb" id="rf" novalidate>
  <div class="rgrid"><label class="f"><span>Report type</span><select name="type">${RTYPES.map(([k,l])=>opt(k,l,r.type)).join('')}</select></label>
- <label class="f"><span>Client</span><select name="client">${clientOpts(r.client,r.type==='individual'?null:'All clients')}</select></label>
- <label class="f"><span>Platform</span><select name="platform">${platOpts(r.platform)}</select></label>
- <label class="f"><span>Period</span><select name="period">${[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly'],['yearly','Yearly'],['custom','Custom range']].map(([k,l])=>opt(k,l,r.period)).join('')}</select></label></div>
+ <label class="f"><span>Client</span><select name="client">${clientOpts(r.client,r.type==='individual'||r.type==='cmr'?null:'All clients')}</select></label>
+ ${r.type==='cmr'?'':`<label class="f"><span>Platform</span><select name="platform">${platOpts(r.platform)}</select></label>`}
+ ${r.type==='cmr'?'':`<label class="f"><span>Period</span><select name="period">${[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly'],['yearly','Yearly'],['custom','Custom range']].map(([k,l])=>opt(k,l,r.period)).join('')}</select></label>`}</div>
  <div class="rgrid">${need==='daily'||need==='weekly'?`<label class="f"><span>${need==='daily'?'Date':'Any date in the week'}</span><input type="date" name="date" value="${r.date}" max="${today()}"></label>`:''}${need==='monthly'?`<label class="f"><span>Month</span><select name="month">${monthOptions(r.month)}</select></label>`:''}${need==='yearly'?`<label class="f"><span>Year</span><select name="year">${yearOptions(r.year)}</select></label>`:''}${need==='custom'?`<label class="f"><span>From</span><input type="date" name="from" value="${r.from}"></label><label class="f"><span>To</span><input type="date" name="to" value="${r.to}"></label>`:''}
  <div class="f" style="align-self:end"><button class="btn pri" style="min-height:44px">${I('file')} Generate report</button></div></div><p class="err" id="rerr"></p></form></div>
  <div class="card" style="margin-top:18px" id="repOut">${UI.lastRep?repWrap(UI.lastRep):'<div class="empty"><b>No report generated yet</b>Choose the options above and click “Generate report”.</div>'}</div>`}
-function repWrap(R){return`<div class="rbar"><b>Preview</b><span class="hint">${esc(R.client?R.client.name:'All clients')} · ${esc(R.periodLabel)}</span><span class="sp"></span><button class="btn" data-act="pdf">${I('dl')} Download PDF</button><button class="btn" data-act="xls">${I('xl')} Download Excel</button></div>${repHTML(R)}`}
+function repWrap(R){const cm=R.kind==='cmr';return`<div class="rbar"><b>Preview</b><span class="hint">${esc(R.client?R.client.name:'All clients')} · ${esc(R.periodLabel)}</span><span class="sp"></span><button class="btn" data-act="pdf">${I('dl')} Download PDF</button>${cm?`<button class="btn pri" data-act="shareRep">${I('link')} Share with client</button>`:`<button class="btn" data-act="xls">${I('xl')} Download Excel</button>`}</div>${repHTML(R)}`}
 function cfgFromUI(){const r=UI.rep,[from,to]=repRange(r);return{type:r.type,client:r.client,platform:r.platform,period:r.period,from,to}}
 function repFileName(R){return`${R.client?R.client.name:'All clients'} - ${R.title} - ${R.periodLabel}`}
 async function exportPDF(R){
+ if(R.kind==='cmr')return exportCMR(R);
  try{await lib('jspdf');await lib('autotable')}catch(e){toast('The PDF library could not load — an internet connection is needed for PDF export.','bad');return}
  const{jsPDF}=window.jspdf,doc=new jsPDF({unit:'pt',format:'a4'}),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();
  const img=(src,x,y,s)=>{try{doc.addImage(src,/^data:image\/jpe?g/.test(src)?'JPEG':'PNG',x,y,s,s)}catch(e){}};
@@ -816,14 +846,6 @@ async function exportPDF(R){
  let y=96;if(R.client){img(clientLogo(R.client),40,y,38);doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(17,20,26);doc.text(R.client.name,88,y+16);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(107,115,128);doc.text(R.client.company||'',88,y+30)}else{doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(17,20,26);doc.text('All clients',40,y+16);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(107,115,128);doc.text(S.clients.length+' clients',40,y+30)}
  let px=W-40;R.plats.slice().reverse().forEach(p=>{doc.setFontSize(8.5);const tw=doc.getTextWidth(PL[p].n);px-=tw;doc.setTextColor(58,65,77);doc.text(PL[p].n,px,y+22);px-=18;if(PPNG[p])img(PPNG[p],px,y+12,14);px-=12});
  y+=56;
- if(isCompactMonthly(R)){
-  const rows=compactMonthly(R);
-  doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(17,20,26);doc.text('Performance Summary',40,y);y+=10;
-  if(rows.length)doc.autoTable({startY:y,head:[['Metric','Result']],body:rows,theme:'grid',styles:{font:'helvetica',fontSize:10,cellPadding:8,lineColor:[228,231,236],lineWidth:.5,textColor:[17,20,26]},headStyles:{fillColor:[243,244,247],textColor:[58,65,77],fontStyle:'bold'},columnStyles:{1:{halign:'right',fontStyle:'bold'}},margin:{left:40,right:40}});
-  else{doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('No activity or performance figures were recorded for this month.',40,y+14)}
-  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140,147,160);doc.text(`${S.settings.crmName} · Generated ${tLabel(Date.now())}`,40,H-24);doc.text(`Page ${i} of ${n}`,W-40,H-24,{align:'right'})}
-  const pdfBlob=doc.output('blob');await saveFile(repFileName(R)+'.pdf',pdfBlob);archiveReport(R,'pdf',pdfBlob);return;
- }
  const st={font:'helvetica',fontSize:8.5,cellPadding:5,lineColor:[228,231,236],lineWidth:.5,textColor:[17,20,26]},hs={fillColor:[243,244,247],textColor:[58,65,77],fontStyle:'bold'};
  const Hd=t=>{if(y>H-90){doc.addPage();y=50}doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(17,20,26);doc.text(t,40,y);y+=8};
  const T=(head,body,o={})=>{doc.autoTable({startY:y,head:[head],body,theme:'grid',styles:st,headStyles:hs,margin:{left:40,right:40},...o});y=doc.lastAutoTable.finalY+22};
@@ -840,6 +862,7 @@ async function exportPDF(R){
  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140,147,160);doc.text(`${S.settings.crmName} · Generated ${tLabel(Date.now())} · Calculated from daily records`,40,H-24);doc.text(`Page ${i} of ${n}`,W-40,H-24,{align:'right'})}
  const pdfBlob=doc.output('blob');await saveFile(repFileName(R)+'.pdf',pdfBlob);archiveReport(R,'pdf',pdfBlob)}
 async function exportXLS(R){
+ if(R.kind==='cmr'){toast('The monthly report is a PDF. Use another report type for the full Excel data.');return}
  try{await lib('xlsx')}catch(e){toast('The Excel library could not load — an internet connection is needed for Excel export.','bad');return}
  const wb=XLSX.utils.book_new(),add=(name,aoa,w)=>{const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=(w||[]).map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,name)},nv=(M,k)=>k==='er'?(M.er!=null?+M.er.toFixed(2):''):k==='followers'?(M.followers??''):(M.has[k]?M[k]:'');
  add('Summary',[[S.settings.crmName],[R.title],['Client',R.client?R.client.name:'All clients'],['Period',R.periodLabel],['Previous period',R.prevLabel],['Platforms',R.plats.map(p=>PL[p].n).join(', ')],['Generated',tLabel(Date.now())],[],['Metric','This period','Previous period','Change'],...R.kpis.map(k=>[k.l,k.cur??'',k.prev??'',k.ch.t.replace('▲','+').replace('▼','-')])],[30,16,16,12]);
@@ -847,9 +870,93 @@ async function exportXLS(R){
  add('Performance',[['Platform','Reach','Views','New followers','Followers now','Likes','Comments','Shares','Avg ER %'],...R.byPlat.map(x=>[PL[x.p].n,...['reach','views','newFollowers','followers','likes','comments','shares','er'].map(k=>nv(x.M,k))])],[16,12,12,14,14,10,10,10,10]);
  if(R.byClient)add('By client',[['Client','Posts','Reels','Videos','Stories','Total','Reach','Views','New followers'],...R.byClient.map(x=>[x.c.name,x.A.posts,x.A.reels,x.A.videos,x.A.stories,x.A.total,nv(x.M,'reach'),nv(x.M,'views'),nv(x.M,'newFollowers')])],[30,9,9,9,9,9,12,12,14]);
  if(R.byMonth)add('Monthly totals',[['Month','Posts','Reels','Videos','Stories','Total','Reach','Views','New followers'],...R.byMonth.map(x=>[mLabel(x.k),x.A.posts,x.A.reels,x.A.videos,x.A.stories,x.A.total,nv(x.M,'reach'),nv(x.M,'views'),nv(x.M,'newFollowers')])],[18,9,9,9,9,9,12,12,14]);
- add('Daily activity',[['Date','Client','Platform','Content type','Quantity','Description','URL'],...R.acts.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(a=>[a.date,(cById(a.clientId)||{}).name||'',platformLabel(a),tn(a.type,a.platform),a.qty,a.desc||'',a.url||''])],[12,28,14,16,10,36,36]);
+ add('Daily activity',[['Date','Client','Platform','Content type','Quantity','Description','URL'],...R.acts.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(a=>[a.date,(cById(a.clientId)||{}).name||'',PL[a.platform].n,tn(a.type,a.platform),a.qty,a.desc||'',a.url||''])],[12,28,14,16,10,36,36]);
  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}),xb=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});await saveFile(repFileName(R)+'.xlsx',xb);archiveReport(R,'xlsx',xb)}
 
+/* ================= compact client monthly report (Facebook + Instagram + … in ONE report) ================= */
+/* Everything shown here is built from registries, so a new content group (TYP) or metric (MF) appears automatically once it has recorded data. */
+const CMR_ORDER=['reels','posts','stories','videos','other'];
+const CMR_LBL={reels:['Total Reels Published','Reels'],posts:['Total Posts Published','Posts'],stories:['Total Stories Published','Stories'],videos:['Total Videos Published','Videos'],other:['Other Activities','Other']};
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+const grpOf=g=>TIDS.filter(t=>TYP[t].g===g);
+const grpVal=(A,g)=>grpOf(g).reduce((n,t)=>n+(A[t]||0),0);
+function cmrGroups(){const gs=[...new Set(TIDS.map(t=>TYP[t].g))];return[...CMR_ORDER.filter(g=>gs.includes(g)),...gs.filter(g=>!CMR_ORDER.includes(g))]}
+const cmrLbl=(g,short)=>(CMR_LBL[g]||['Total '+cap(g)+' Published',cap(g)])[short?1:0];
+const CMR_PERF=[...MF,'er','followers'];
+const perfHas=(M,k)=>k==='er'?M.er!=null:k==='followers'?M.followers!=null:!!M.has[k];
+const perfLbl=(k,p)=>k==='er'?'Avg. Engagement Rate':k==='followers'?'Current Followers':ML(k,p);
+function buildCMR(cfg){const client=cById(cfg.client);if(!client)throw new Error('Client not found');const lim=cfg.platforms||null,from=cfg.from,to=cfg.to;
+ const managed=client.platforms.filter(p=>PL[p]&&(!lim||lim.includes(p))).sort((x,y)=>PIDS.indexOf(x)-PIDS.indexOf(y));
+ const f={client:client.id,platforms:lim,from,to},acts=actsIn(f),mets=metsIn(f),A=sumTypes(acts),M=sumMets(mets);
+ const dp=[...new Set([...acts.map(a=>a.platform),...mets.map(m=>m.platform)])].filter(p=>PL[p]).sort((x,y)=>PIDS.indexOf(x)-PIDS.indexOf(y));
+ const plats=dp.length?dp:managed,p1=managed.length===1?managed[0]:undefined,tiles=[];
+ const reelRows=dp.map(p=>({p,n:grpVal(sumTypes(acts.filter(a=>a.platform===p)),'reels')})).filter(x=>x.n>0).sort((x,y)=>y.n-x.n||PIDS.indexOf(x.p)-PIDS.indexOf(y.p)),reels={rows:reelRows,total:grpVal(A,'reels')};
+ cmrGroups().forEach(g=>{const v=grpVal(A,g);if(v>0&&!(g==='reels'&&reels.total>0))tiles.push({l:cmrLbl(g),v:fmt(v)})});
+ if(managed.length)tiles.push({l:'Total Platforms Managed',v:fmt(managed.length)});
+ CMR_PERF.forEach(k=>{if(perfHas(M,k))tiles.push({l:perfLbl(k,p1),v:mv(M,k)})});
+ const rows=dp.map(p=>({p,A:sumTypes(acts.filter(a=>a.platform===p)),M:sumMets(mets.filter(m=>m.platform===p))}));
+ const gcols=cmrGroups().filter(g=>g!=='reels'&&rows.some(x=>grpVal(x.A,g)>0)),pcols=CMR_PERF.filter(k=>rows.some(x=>perfHas(x.M,k)));
+ const gs={};acts.forEach(a=>{if(a.groupId)(gs[a.groupId]=gs[a.groupId]||new Set()).add(a.platform)});const multi=Object.values(gs).filter(x=>x.size>1).length;
+ return{kind:'cmr',cfg,title:'Monthly report',from,to,periodLabel:mLabel(ym(from)),client,managed,plats,p1,tiles,reels,rows,gcols,pcols,multi,empty:!acts.length&&!mets.length}}
+const cmrHead=R=>R.plats.map(p=>PL[p].n).join(' + ')+' Performance';
+const cmrNote='Content published on more than one platform is counted once in the unique totals.';
+const perfShort=(k,p)=>k==='er'?'Eng. rate':k==='followers'?'Followers':ML(k,p);
+const cmrTables=R=>[{t:'Content by platform',cols:R.gcols.map(g=>({h:cmrLbl(g,true),v:x=>grpVal(x.A,g)?fmt(grpVal(x.A,g)):'—'}))},{t:'Performance by platform',cols:R.pcols.map(k=>({h:perfShort(k,R.p1),v:x=>perfHas(x.M,k)?mv(x.M,k):'—'}))}].filter(T=>T.cols.length);
+function cmrHTML(R){const tabs=R.rows.length>1?cmrTables(R):[];
+ return`<div class="rep cmr"><div class="rh"><div class="rb"><img src="${brandLogo()}" alt=""><div><b>${esc(S.settings.crmName)}</b><span>Social media management</span></div></div><div class="rt"><h2>Monthly Report</h2><p>${esc(R.periodLabel)}</p></div></div>
+ <div class="rc"><img src="${clientLogo(R.client)}" alt=""><div><b>${esc(R.client.name)}</b><span>${esc(R.client.company||'')}</span></div><div class="rpl">${R.managed.map(p=>`<span class="cell-p">${pIcon(p,20)}<span style="font-size:13px">${PL[p].n}</span></span>`).join('')}</div></div>
+ ${R.empty?`<p class="note" style="margin:18px 0 0">No activity or performance figures were recorded for ${esc(R.periodLabel)}.</p>`:`<h3 class="cmr-h"><span class="pstack">${R.plats.map(p=>pIcon(p,26)).join('')}</span><span>${esc(cmrHead(R))}</span></h3>
+ ${R.reels.total>0?`<div class="cmr-reels"><h4>Reels Published</h4><div class="cmr-rg">${R.reels.rows.map(x=>`<div class="cmr-rr"><span class="cell-p">${pIcon(x.p,22)}<span>${esc(PL[x.p].n)}</span></span><b>${fmt(x.n)}</b></div>`).join('')}</div><div class="cmr-ru"><span>Total Unique Reels Published</span><b>${fmt(R.reels.total)}</b></div></div>`:''}
+ ${R.tiles.length?`<div class="cmr-tiles">${R.tiles.map(t=>`<div class="cmr-t"><small>${esc(t.l)}</small><b>${esc(t.v)}</b></div>`).join('')}</div>`:''}
+ ${tabs.map(T=>`<h4>${T.t}</h4><div class="scroll"><table class="tbl"><thead><tr><th>Platform</th>${T.cols.map(c=>`<th class="n">${esc(c.h)}</th>`).join('')}</tr></thead><tbody>${R.rows.map(x=>`<tr><td><span class="cell-p">${pIcon(x.p,18)}${PL[x.p].n}</span></td>${T.cols.map(c=>`<td class="n">${c.v(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}
+ ${R.multi?`<p class="note">${cmrNote}</p>`:''}`}
+ <p class="foot">Generated ${tLabel(Date.now())} by ${esc(S.settings.crmName)}.</p></div>`}
+/* one-page A4 PDF */
+async function cmrPDF(R){
+ try{await lib('jspdf');await lib('autotable')}catch(e){toast('The PDF library could not load — an internet connection is needed for PDF export.','bad');return null}
+ const{jsPDF}=window.jspdf,doc=new jsPDF({unit:'pt',format:'a4'}),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),BL=[35,70,216],INK=[17,20,26],MUT=[107,115,128];
+ const img=(src,x,y,z)=>{try{doc.addImage(src,/^data:image\/jpe?g/.test(src)?'JPEG':'PNG',x,y,z,z)}catch(e){}};
+ doc.setFillColor(...BL);doc.rect(0,0,W,6,'F');img(brandLogo(),40,26,40);
+ doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(...INK);doc.text(S.settings.crmName,90,42);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(...MUT);doc.text('Social media management',90,56);
+ doc.setFont('helvetica','bold');doc.setFontSize(16);doc.setTextColor(...INK);doc.text('Monthly Report',W-40,42,{align:'right'});doc.setFont('helvetica','normal');doc.setFontSize(10.5);doc.setTextColor(...MUT);doc.text(R.periodLabel,W-40,58,{align:'right'});
+ doc.setDrawColor(...BL);doc.setLineWidth(2);doc.line(40,78,W-40,78);
+ let y=98;img(clientLogo(R.client),40,y,38);doc.setFont('helvetica','bold');doc.setFontSize(14);doc.setTextColor(...INK);doc.text(R.client.name,88,y+16);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(...MUT);doc.text(R.client.company||'',88,y+31);
+ let px=W-40;R.managed.slice().reverse().forEach(p=>{doc.setFontSize(8.5);const tw=doc.getTextWidth(PL[p].n);px-=tw;doc.setTextColor(58,65,77);doc.text(PL[p].n,px,y+22);px-=17;if(PPNG[p])img(PPNG[p],px,y+12,14);px-=12});
+ y+=62;
+ if(R.empty){doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(...MUT);doc.text('No activity or performance figures were recorded for '+R.periodLabel+'.',40,y+10)}
+ else{
+  let hx=40;R.plats.forEach(p=>{if(PPNG[p])img(PPNG[p],hx,y-2,18);hx+=24});doc.setFont('helvetica','bold');doc.setFontSize(14);doc.setTextColor(...INK);doc.text(cmrHead(R),hx+(R.plats.some(p=>PPNG[p])?2:0),y+12);y+=32;
+  if(R.reels.total>0){const n=R.reels.rows.length,rr=Math.ceil(n/2),bh=34+rr*24+32,half=(W-80-32)/2;doc.setFillColor(244,247,255);doc.setDrawColor(219,228,255);doc.setLineWidth(.7);doc.roundedRect(40,y,W-80,bh,7,7,'FD');
+   doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(...INK);doc.text('Reels Published',52,y+20);
+   R.reels.rows.forEach((x,i)=>{const col=i<rr?0:1,row=col?i-rr:i,bx=52+col*(half+16),by=y+34+row*24;if(PPNG[x.p])img(PPNG[x.p],bx,by-1,16);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(58,65,77);doc.text(PL[x.p].n,bx+23,by+11);doc.setFont('helvetica','bold');doc.setTextColor(...INK);doc.text(String(x.n),bx+half-4,by+11,{align:'right'})});
+   const ty=y+34+rr*24+4;doc.setDrawColor(200,212,250);doc.line(52,ty,W-52,ty);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(...INK);doc.text('Total Unique Reels Published',52,ty+17);doc.setFontSize(16);doc.setTextColor(...BL);doc.text(fmt(R.reels.total),W-52,ty+18,{align:'right'});
+   y+=bh+12}
+  const cw=(W-80-20)/3,th=54;R.tiles.forEach((t,i)=>{const x=40+(i%3)*(cw+10),yy=y+Math.floor(i/3)*(th+10);doc.setFillColor(244,247,255);doc.setDrawColor(219,228,255);doc.setLineWidth(.7);doc.roundedRect(x,yy,cw,th,7,7,'FD');doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(...MUT);doc.text(t.l,x+12,yy+19);doc.setFont('helvetica','bold');doc.setFontSize(20);doc.setTextColor(...BL);doc.text(String(t.v),x+12,yy+43)});
+  if(R.tiles.length)y+=Math.ceil(R.tiles.length/3)*(th+10)+12;
+  if(R.rows.length>1)cmrTables(R).forEach(T=>{doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(...INK);doc.text(T.t,40,y+4);
+   const right={0:{cellWidth:96,cellPadding:{left:22,top:5,bottom:5,right:4}}};T.cols.forEach((c,i)=>right[i+1]={halign:'right'});
+   doc.autoTable({startY:y+12,head:[['Platform',...T.cols.map(c=>c.h)]],body:R.rows.map(x=>[PL[x.p].n,...T.cols.map(c=>c.v(x))]),theme:'grid',styles:{font:'helvetica',fontSize:8.5,cellPadding:{top:5,bottom:5,left:4,right:4},lineColor:[228,231,236],lineWidth:.5,textColor:INK,overflow:'linebreak'},headStyles:{fillColor:[243,244,247],textColor:[58,65,77],fontStyle:'bold',fontSize:8},margin:{left:40,right:40},columnStyles:right,
+    didParseCell:d=>{if(d.section==='head'&&d.column.index>0)d.cell.styles.halign='right'},
+    didDrawCell:d=>{if(d.section==='body'&&d.column.index===0){const p=R.rows[d.row.index]&&R.rows[d.row.index].p;if(p&&PPNG[p])img(PPNG[p],d.cell.x+5,d.cell.y+d.cell.height/2-6,12)}}});
+   y=doc.lastAutoTable.finalY+16});
+  if(R.multi){doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUT);doc.text(cmrNote,40,y)}
+ }
+ const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140,147,160);doc.text(`${S.settings.crmName} · Generated ${tLabel(Date.now())}`,40,H-24);if(n>1)doc.text(`Page ${i} of ${n}`,W-40,H-24,{align:'right'})}
+ return doc.output('blob')}
+async function exportCMR(R){const blob=await cmrPDF(R);if(!blob)return;await saveFile(repFileName(R)+'.pdf',blob);archiveReport(R,'pdf',blob)}
+function shareUrl(){return/^https?:/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.host)?location.origin:'(your CRM web address)'}
+function mShareReport(R){const c=R.client,lg=loginsFor(c.id),url=shareUrl();
+ const msg=`Hello ${c.name},\n\nYour ${R.periodLabel} social media report is ready. You can view and download it any time from your client portal:\n${url}\n(Sign in and tap “Monthly report”.)\n\nThank you,\n${S.settings.crmName}`;
+ modal({title:'Share report with '+c.name,body:`<p class="cm">${lg.length?`This report is available in the client portal${lg.length>1?'s':''} of ${lg.map(a=>`<b>${esc(a.username)}</b>${a.active?'':' (deactivated)'}`).join(', ')}. They can open it for any month, and only see their own platforms. You can also send the PDF directly.`:`${esc(c.name)} has no portal login yet. Create one so they can open their reports themselves, or send the PDF directly.`}</p><pre class="cred" id="shtx"></pre>`,
+  foot:`<button class="btn ghost" data-x>Done</button>${lg.length?'':`<button class="btn" id="shlg">${I('key')} Create login</button>`}<button class="btn" id="shcp">${I('link')} Copy message</button><button class="btn pri" id="shpdf">${I('dl')} Share PDF</button>`,
+  onMount:w=>{$('#shtx',w).textContent=msg;
+   $('#shcp',w).onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Message copied','ok')}catch(e){toast('Copy was blocked — select the text and copy it manually.','bad')}};
+   const sl=$('#shlg',w);if(sl)sl.onclick=()=>{w.close();mAccess(null,c.id)};
+   $('#shpdf',w).onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;const h=b.innerHTML;b.disabled=true;b.innerHTML='<span class="spin"></span> Preparing…';
+    try{const blob=await cmrPDF(R);if(!blob)return;const name=fname(repFileName(R))+'.pdf',file=new File([blob],name,{type:'application/pdf'});
+     if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name,text:msg});archiveReport(R,'pdf',blob);return}catch(x){if(x&&x.name==='AbortError')return}}
+     await saveFile(name,blob);archiveReport(R,'pdf',blob);toast('PDF saved — attach it to your message to the client.','ok')}
+    catch(x){toast('Could not prepare the PDF: '+x.message,'bad')}finally{b.disabled=false;b.innerHTML=h}}}})}
 /* ================= analytics ================= */
 let CH=[];function destroyCharts(){CH.forEach(c=>{try{c.destroy()}catch(e){}});CH=[]}
 function vAnalytics(){const f=UI.an;if(!f.from){f.to=today();f.from=monthR(prevMonth(prevMonth(prevMonth(prevMonth(prevMonth(ym(today())))))))[0]}
@@ -862,13 +969,13 @@ async function drawCharts(){
  if(UI.route!=='analytics')return;destroyCharts();
  const f=UI.an,F={client:f.client,platform:f.platform,from:f.from,to:f.to},acts=actsIn(F),mets=metsIn(F);
  const Ch=window.Chart;Ch.defaults.font.family='Inter, system-ui, sans-serif';Ch.defaults.color='#6b7380';Ch.defaults.plugins.legend.labels.boxWidth=10;Ch.defaults.plugins.legend.labels.boxHeight=10;
- const grid={color:'#eef0f3'},plats=PIDS.filter(p=>acts.some(a=>platformsOf(a).includes(p))||mets.some(m=>m.platform===p)),months=monthsIn(f.from,f.to);
+ const grid={color:'#eef0f3'},plats=PIDS.filter(p=>acts.some(a=>a.platform===p)||mets.some(m=>m.platform===p)),months=monthsIn(f.from,f.to);
  const mk=(id,cfg,has)=>{const el=$('#'+id);if(!el)return;if(!has){el.innerHTML='<div class="empty">No records for this selection.</div>';return}el.innerHTML='<canvas></canvas>';CH.push(new Ch($('canvas',el),{...cfg,options:{responsive:true,maintainAspectRatio:false,animation:{duration:600},interaction:{mode:'index',intersect:false},...cfg.options}}))};
  const nd=daysBetween(f.from,f.to)+1,weekly=nd>92;let buckets=[];if(weekly){let a=weekR(f.from)[0];while(a<=f.to){buckets.push([a,addD(a,6)]);a=addD(a,7)}}else{for(let d=f.from;d<=f.to;d=addD(d,1))buckets.push([d,d])}
  $('#c1').previousElementSibling.querySelector('.sub').textContent=weekly?'Range is over 3 months, so items are grouped per week, by platform':'Items published per day, by platform';
- mk('c1',{type:'bar',data:{labels:buckets.map(b=>pd(b[0]).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),datasets:plats.map(p=>({label:PL[p].n,backgroundColor:PL[p].c,borderRadius:3,data:buckets.map(([a,b])=>acts.filter(x=>platformsOf(x).includes(p)&&x.date>=a&&x.date<=b).reduce((s,x)=>s+x.qty,0))}))},options:{scales:{x:{stacked:true,grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:innerWidth<600?6:14}},y:{stacked:true,grid,beginAtZero:true}}}},acts.length);
+ mk('c1',{type:'bar',data:{labels:buckets.map(b=>pd(b[0]).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),datasets:plats.map(p=>({label:PL[p].n,backgroundColor:PL[p].c,borderRadius:3,data:buckets.map(([a,b])=>acts.filter(x=>x.platform===p&&x.date>=a&&x.date<=b).reduce((s,x)=>s+x.qty,0))}))},options:{scales:{x:{stacked:true,grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:innerWidth<600?6:14}},y:{stacked:true,grid,beginAtZero:true}}}},acts.length);
  mk('c2',{type:'bar',data:{labels:months.map(mShort),datasets:GROUPS.map(([g,l,c])=>({label:l,backgroundColor:c,borderRadius:3,data:months.map(k=>{const[a,b]=monthR(k);return sumTypes(acts.filter(x=>x.date>=a&&x.date<=b))[g]})})).filter(d=>d.data.some(v=>v))},options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,grid,beginAtZero:true}}}},acts.length);
- const pt=plats.map(p=>acts.filter(a=>platformsOf(a).includes(p)).reduce((s,a)=>s+a.qty,0));
+ const pt=plats.map(p=>acts.filter(a=>a.platform===p).reduce((s,a)=>s+a.qty,0));
  mk('c3',{type:'doughnut',data:{labels:plats.map(p=>PL[p].n),datasets:[{data:pt,backgroundColor:plats.map(p=>PL[p].c),borderColor:'#fff',borderWidth:2}]},options:{cutout:'62%',interaction:{mode:'nearest'},plugins:{legend:{position:innerWidth<600?'bottom':'right'}}}},pt.some(v=>v));
  const pm=plats.map(p=>sumMets(mets.filter(m=>m.platform===p)));
  const bar=(k,id)=>{const ok=plats.map((p,i)=>pm[i].has[k]?i:-1).filter(i=>i>=0);mk(id,{type:'bar',data:{labels:ok.map(i=>PL[plats[i]].n),datasets:[{label:k==='reach'?'Reach':'Views',data:ok.map(i=>pm[i][k]),backgroundColor:ok.map(i=>PL[plats[i]].c),borderRadius:6,maxBarThickness:56}]},options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid,beginAtZero:true}}}},ok.length)};
@@ -878,7 +985,7 @@ async function drawCharts(){
  mk('c7',{type:'line',data:{labels:months.map(mShort),datasets:[['reach','Reach','#2346d8'],['views','Views','#E1306C']].map(([k,l,c])=>({label:l,borderColor:c,backgroundColor:c+'22',fill:true,tension:.3,pointRadius:3,data:mm.map(L=>{const s=sumMets(L);return s.has[k]?s[k]:null})}))},options:{scales:{x:{grid:{display:false}},y:{grid,beginAtZero:true}}}},mets.length)}
 
 /* ================= audit ================= */
-function vAudit(){const f=UI.au;let L=S.logs.slice().sort((a,b)=>b.ts-a.ts);if(f.action)L=L.filter(l=>l.action===f.action);if(f.client)L=L.filter(l=>l.clientId===f.client);const acts=[...new Set(S.logs.map(l=>l.action))].sort();
+function vAudit(){const f=UI.au;if(ensureLogs())return`<div class="card"><div class="ch"><h2>Audit log</h2><p class="sub">Loading the log…</p></div><div class="sk" style="height:280px;margin:16px"></div></div>`;let L=S.logs.slice().sort((a,b)=>b.ts-a.ts);if(f.action)L=L.filter(l=>l.action===f.action);if(f.client)L=L.filter(l=>l.clientId===f.client);const acts=[...new Set(S.logs.map(l=>l.action))].sort();
  const cls={Added:'ok',Created:'ok',Edited:'acc',Updated:'acc',Deleted:'bad',Removed:'bad'};
  return`<div class="card"><div class="ch"><h2>Audit log</h2><span class="pill">${fmt(L.length)}</span><p class="sub">Every add, edit and delete is recorded with who did it and when. The log itself cannot be edited.</p></div>
  <div class="filters" id="auf"><label>Action<select data-f="action">${opt('','All actions',f.action)}${acts.map(a=>opt(a,a,f.action)).join('')}</select></label><label>Client<select data-f="client">${clientOpts(f.client)}</select></label></div>
@@ -888,48 +995,89 @@ const VIEWS={clients:vClients,access:vAccess,overview:vOverview,activity:vActivi
 /* ================= forms: daily activity ================= */
 function mActivity(rec,pre={}){
  if(!S.clients.length){toast('Add a client first, then record activities.','bad');return}
- const ed=!!rec,c0=rec?rec.clientId:(pre.client&&cById(pre.client)?pre.client:S.clients[0].id),initial=rec?platformsOf(rec):(pre.platform?[pre.platform]:[]);
+ const ed=!!rec,c0=rec?rec.clientId:(pre.client&&cById(pre.client)?pre.client:S.clients[0].id);
+ /* an activity = every platform row saved together (older single-platform records are an activity of one) */
+ const grp=ed?(rec.groupId?S.acts.filter(a=>a.groupId===rec.groupId):[rec]):[],gPlats=[...new Set(grp.map(a=>a.platform))],gLines={};grp.forEach(a=>{gLines[a.type]=Math.max(gLines[a.type]||0,+a.qty||0)});
+ const prow=grp.find(a=>a.hasProof)||rec;
  const w=modal({title:ed?'Edit daily activity':'Add daily activity',body:`<form id="af" novalidate>
- <label class="f"><span>Client *</span><select name="client">${S.clients.map(c=>opt(c.id,c.name,c0)).join('')}</select></label>
- <div class="f"><span>Publish on platforms *</span><div id="platformChecks" class="platform-checks"></div><p class="hint">Select every platform where this same content was published. One activity is saved for all selected platforms.</p></div>
- <label class="f"><span>Activity date *</span><input type="date" name="date" max="${today()}" value="${rec?rec.date:(pre.date||today())}"></label>
- <div class="f"><span>Content published *</span><div class="lines" id="lines"></div>${ed?'':`<button type="button" class="btn ghost sm" id="addLine" style="justify-self:start">${I('plus')} Add another content type</button>`}</div>
+ <div class="g2"><label class="f"><span>Client *</span><select name="client">${S.clients.map(c=>opt(c.id,c.name,c0)).join('')}</select></label><label class="f"><span>Activity date *</span><input type="date" name="date" max="${today()}" value="${rec?rec.date:(pre.date||today())}"></label></div>
+ <div class="f"><span>Platforms * <i>· tick every platform it was published on</i></span><div id="pch"></div><button type="button" class="lnk" id="pall" style="justify-self:start" hidden>Select all / none</button></div>
+ <div class="f"><span>Content published *</span><div class="lines" id="lines"></div><button type="button" class="btn ghost sm" id="addLine" style="justify-self:start">${I('plus')} Add another content type</button></div>
  <label class="f"><span>Description <i>· optional</i></span><textarea name="desc" rows="2" maxlength="500" placeholder="e.g. Legal tip about tenancy rights">${esc(rec?rec.desc:'')}</textarea></label>
  <label class="f"><span>Post / video URL <i>· optional</i></span><input type="url" name="url" inputmode="url" placeholder="https://" value="${esc(rec?rec.url:'')}"></label>
  <div class="f"><span>Screenshot or media proof <i>· optional</i></span><label class="drop"><input type="file" name="proof" accept="image/*"><span class="dz" id="pdz">${I('img')}<b>Upload screenshot</b><small>PNG or JPG · resized for storage</small></span><img id="ppv" alt="Proof preview" hidden></label><button type="button" class="lnk" id="prm" hidden>Remove image</button></div>
  <p class="err" id="aerr" role="alert"></p></form>`,foot:`<button class="btn ghost" data-x>Cancel</button><button class="btn pri" type="submit" form="af" id="asv">${I('check')} ${ed?'Save changes':'Save activity'}</button>`,onMount:w=>{
-  const F=$('#af',w),lines=$('#lines',w),checks=$('#platformChecks',w);let proof=rec?rec.proof:null,working=false;
+  const F=$('#af',w),lines=$('#lines',w),pch=$('#pch',w);let proof=prow?prow.proof:null,working=false;
   const showProof=()=>{$('#ppv',w).hidden=!proof;if(proof)$('#ppv',w).src=proof;$('#pdz',w).hidden=!!proof;$('#prm',w).hidden=!proof};showProof();
-  if(rec&&rec.hasProof&&!rec.proof&&MODE==='cloud'){const sv=$('#asv',w);sv.disabled=true;getProof(rec).then(()=>{proof=rec.proof||null;showProof()}).finally(()=>sv.disabled=false)}
-  const selected=()=>$$('input[name=platforms]:checked',checks).map(x=>x.value);
-  const renderPlatforms=(preserve=true)=>{const c=cById(F.client.value),old=preserve?selected():initial;checks.innerHTML=(c?c.platforms:[]).map(p=>`<label class="platform-check"><input type="checkbox" name="platforms" value="${p}"${old.includes(p)?' checked':''}><span>${pIcon(p,20)} ${PL[p].n}</span></label>`).join('')||'<span class="hint">No platforms are enabled for this client.</span>';relabel()};
-  const lineH=(t='image',q=1)=>`<div class="line"><select name="type" aria-label="Content type">${TIDS.map(k=>opt(k,tn(k,initial[0]||'facebook'),t)).join('')}</select><div class="qty"><button type="button" class="ib" data-d="-1" aria-label="Decrease">−</button><input type="number" name="qty" min="1" max="999" step="1" value="${q}" inputmode="numeric" aria-label="Quantity"><button type="button" class="ib" data-d="1" aria-label="Increase">+</button></div>${ed?'':`<button type="button" class="ib del rm" aria-label="Remove line">${I('x')}</button>`}</div>`;
-  const relabel=()=>$$('select[name=type]',F).forEach(s=>{const v=s.value,pl=selected()[0]||initial[0]||'facebook';s.innerHTML=TIDS.map(k=>opt(k,tn(k,pl),v)).join('')});
-  renderPlatforms(false);lines.insertAdjacentHTML('beforeend',lineH(rec?rec.type:(pre.type||'image'),rec?rec.qty:1));
-  F.client.onchange=()=>renderPlatforms(false);checks.addEventListener('change',relabel);
+  if(prow&&prow.hasProof&&!prow.proof&&MODE==='cloud'){const sv=$('#asv',w);sv.disabled=true;getProof(prow).then(()=>{proof=prow.proof||null;showProof()}).finally(()=>sv.disabled=false)}
+  const sel=()=>$$('input[name=platform]:checked',F).map(i=>i.value);
+  const platList=cid=>{const c=cById(cid);const l=c.platforms.slice();if(ed&&cid===rec.clientId)gPlats.forEach(p=>{if(!l.includes(p))l.push(p)});return l.sort((a,b)=>PIDS.indexOf(a)-PIDS.indexOf(b))};
+  const typeP=()=>{const s=sel();return s.length===1?s[0]:''};
+  const relabel=()=>{const p=typeP();$$('select[name=type]',F).forEach(s=>{const v=s.value;s.innerHTML=TIDS.map(k=>opt(k,tn(k,p),v)).join('')})};
+  const fillP=keep=>{const l=platList(F.client.value);let chk=keep?sel().filter(p=>l.includes(p)):(ed?gPlats.filter(p=>l.includes(p)):[pre.platform&&l.includes(pre.platform)?pre.platform:l[0]].filter(Boolean));if(keep&&!chk.length&&!ed&&l.length)chk=[l[0]];
+   pch.innerHTML=l.length?pchips('platform',l,chk):'<p class="hint" style="margin:0">This client has no platforms yet. Edit the client and tick its platforms first.</p>';bindChips(pch);$$('.pchip input',pch).forEach(i=>i.addEventListener('change',relabel));$('#pall',w).hidden=l.length<2;relabel()};
+  fillP(false);
+  const lineH=(t='image',q=1)=>`<div class="line"><select name="type" aria-label="Content type">${TIDS.map(k=>opt(k,tn(k,typeP()),t)).join('')}</select><div class="qty"><button type="button" class="ib" data-d="-1" aria-label="Decrease">−</button><input type="number" name="qty" min="1" max="999" step="1" value="${q}" inputmode="numeric" aria-label="Quantity"><button type="button" class="ib" data-d="1" aria-label="Increase">+</button></div><button type="button" class="ib del rm" aria-label="Remove line">${I('x')}</button></div>`;
+  (ed?TIDS.filter(t=>gLines[t]).map(t=>[t,gLines[t]]):[[pre.type||'image',1]]).forEach(([t,q])=>lines.insertAdjacentHTML('beforeend',lineH(t,q)));
+  if(!$$('.line',lines).length)lines.insertAdjacentHTML('beforeend',lineH(rec?rec.type:'image',rec?rec.qty:1));
+  F.client.onchange=()=>fillP(true);
+  $('#pall',w).onclick=()=>{const ins=$$('.pchip input',pch),all=ins.every(i=>i.checked);ins.forEach(i=>{i.checked=!all;i.closest('.pchip').classList.toggle('on',i.checked)});relabel()};
   lines.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('rm')){if($$('.line',lines).length>1)b.closest('.line').remove();else toast('At least one content line is needed.');return}if(b.dataset.d){const i=$('input',b.closest('.qty'));i.value=Math.min(999,Math.max(1,(parseInt(i.value)||0)+(+b.dataset.d)))}});
-  const al=$('#addLine',w);if(al)al.onclick=()=>{const used=$$('select[name=type]',F).map(s=>s.value);const nx=TIDS.find(t=>!used.includes(t))||'other';lines.insertAdjacentHTML('beforeend',lineH(nx,1))};
+  $('#addLine',w).onclick=()=>{const used=$$('select[name=type]',F).map(s=>s.value);const nx=TIDS.find(t=>!used.includes(t))||'other';lines.insertAdjacentHTML('beforeend',lineH(nx,1))};
   F.proof.onchange=async()=>{try{proof=await readImg(F.proof.files[0],900,'image/jpeg',.72);showProof()}catch(e){$('#aerr',w).textContent=e.message}F.proof.value=''};
   $('#prm',w).onclick=()=>{proof=null;showProof()};
   F.onsubmit=async e=>{e.preventDefault();if(working)return;const err=$('#aerr',w),btn=$('#asv',w);err.textContent='';
-   const cid=F.client.value,ps=selected(),p=ps[0],d=F.date.value,desc=F.desc.value.trim(),url=F.url.value.trim(),c=cById(cid);
-   if(!c)return err.textContent='Select a client.';if(!ps.length)return err.textContent='Select at least one platform.';if(ps.some(x=>!c.platforms.includes(x)))return err.textContent='Only this client’s available platforms can be selected.';
+   const cid=F.client.value,P=sel(),d=F.date.value,desc=F.desc.value.trim(),url=F.url.value.trim(),c=cById(cid);
+   if(!c)return err.textContent='Select a client.';if(!P.length)return err.textContent=platList(cid).length?'Select at least one platform.':'This client has no platforms yet. Edit the client and tick its platforms first.';
    if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return err.textContent='Choose a valid activity date.';if(d>today())return err.textContent='The activity date can’t be in the future.';
    if(url&&!/^https?:\/\/[^\s/$.?#][^\s]*\.[^\s]+$/i.test(url))return err.textContent='Enter a full link starting with https://';
-   const L=$$('.line',F).map(l=>({t:$('select',l).value,q:Number($('input',l).value)}));for(const l of L){if(!TYP[l.t])return err.textContent='Choose a content type.';if(!Number.isInteger(l.q)||l.q<1||l.q>999)return err.textContent='Quantity must be a whole number from 1 to 999.'}
-   const merged={};L.forEach(l=>merged[l.t]=(merged[l.t]||0)+l.q);const E=Object.entries(merged);working=true;busy(btn,true);
+   const Ls=$$('.line',F).map(l=>({t:$('select',l).value,q:Number($('input',l).value)}));
+   for(const l of Ls){if(!TYP[l.t])return err.textContent='Choose a content type.';if(!Number.isInteger(l.q)||l.q<1||l.q>999)return err.textContent='Quantity must be a whole number from 1 to 999.'}
+   const merged={};Ls.forEach(l=>merged[l.t]=(merged[l.t]||0)+l.q);const E=Object.entries(merged),names=P.map(p=>PL[p].n).join(' + '),multi=P.length>1,now=Date.now();
+   working=true;busy(btn,true);
    try{
-    if(ed){const oldps=platformsOf(rec),ch=[];if(rec.clientId!==cid)ch.push('client');if(oldps.join('|')!==ps.join('|'))ch.push('platforms '+platformLabel(rec)+' → '+ps.map(x=>PL[x].n).join(' + '));if(rec.date!==d)ch.push('date '+dLabel(rec.date)+' → '+dLabel(d));if(rec.type!==E[0][0])ch.push('type '+tn(rec.type,rec.platform)+' → '+tn(E[0][0],p));if(rec.qty!==E[0][1])ch.push('quantity '+rec.qty+' → '+E[0][1]);if(rec.desc!==desc)ch.push('description');if(rec.url!==url)ch.push('link');if((rec.proof||null)!==(proof||null))ch.push('proof image');
-     if(!ch.length){w.close();return}const pch=(rec.proof||null)!==(proof||null),moved0=rec.clientId!==cid||rec.platform!==p;Object.assign(rec,{clientId:cid,platform:p,platformIds:ps,date:d,type:E[0][0],qty:E[0][1],desc,url,proof,hasProof:!!proof,editedAt:Date.now()});if(!await persist(async()=>{await DB.upd('acts',rec);if(pch)await DB.proofs([rec.id],proof,rec);else if(moved0&&rec.hasProof)await DB.moveProof(rec)}))return;log('Edited','Daily activity',cid,p,'Changed '+ch.join(', ')+` (${dLabel(d)})`);save();w.close();toast('Activity updated · totals recalculated','ok');refresh();return}
-    const overlap=a=>platformsOf(a).some(x=>ps.includes(x));const recent=S.acts.find(a=>a.clientId===cid&&overlap(a)&&a.date===d&&Date.now()-a.createdAt<120000&&E.some(([t,q])=>a.type===t&&a.qty===q));const ex=S.acts.filter(a=>a.clientId===cid&&overlap(a)&&a.date===d&&merged[a.type]);
-    if(recent||ex.length){const ok=await confirmBox(recent?`<b>This looks like a duplicate.</b> The same ${esc(tn(recent.type,p))} entry for ${esc(c.name)} on ${esc(platformLabel(recent))} (${dLabel(d)}) was saved ${ago(recent.createdAt)}. Save it again?`:`${esc(c.name)} already has ${ex.map(a=>a.qty+' × '+esc(tn(a.type,p))).join(', ')} on one or more selected platforms for ${dLabel(d)}. Add these as <b>additional</b> entries?`,{ok:'Save anyway',danger:false,title:'Possible duplicate'});if(!ok)return}
-    const rows=E.map(([t,q])=>({id:uid('a'),clientId:cid,platform:p,platformIds:ps,date:d,type:t,qty:q,desc,url,proof,hasProof:!!proof,createdAt:Date.now(),by:S.settings.adminName}));S.acts.push(...rows);
-    if(!await persist(async()=>{await DB.ins('acts',rows);if(proof)await DB.proofs(rows.map(r=>r.id),proof,rows[0])}))return;
-    rows.forEach(r=>log('Added','Daily activity',cid,p,`${r.qty} × ${tn(r.type,p)} on ${ps.map(x=>PL[x].n).join(' + ')} · ${dLabel(d)}`));save();w.close();const tot=E.reduce((s,x)=>s+x[1],0);toast(`Saved ${tot} item${tot>1?'s':''} for ${c.name} on ${ps.length} platform${ps.length>1?'s':''}`,'ok');refresh();
+    if(ed){
+     const oldBy={};grp.forEach(a=>oldBy[a.platform+'|'+a.type]=a);const gid=rec.groupId||uid('g');
+     const targets=[];P.forEach(p=>E.forEach(([t,q])=>targets.push({p,t,q})));
+     const keepRows=[],newRows=[];targets.forEach(({p,t,q})=>{const o=oldBy[p+'|'+t];if(o)keepRows.push({o,q});else newRows.push({id:uid('a'),groupId:gid,clientId:cid,platform:p,date:d,type:t,qty:q,desc,url,proof:null,hasProof:false,createdAt:now,by:S.settings.adminName})});
+     const delRows=grp.filter(a=>!targets.some(x=>x.p===a.platform&&x.t===a.type)),delIds=delRows.map(a=>a.id);
+     const oldP=gPlats.slice().sort(),newP=P.slice().sort(),pch2=(prow.proof||null)!==(proof||null),ch=[];
+     if(rec.clientId!==cid)ch.push('client');if(oldP.join()!==newP.join())ch.push('platforms '+oldP.map(p=>PL[p]?PL[p].n:p).join(' + ')+' → '+names);if(rec.date!==d)ch.push('date '+dLabel(rec.date)+' → '+dLabel(d));
+     const oc=Object.entries(gLines).map(([t,q])=>t+':'+q).sort().join(),nc=E.map(([t,q])=>t+':'+q).sort().join();if(oc!==nc)ch.push('content '+TIDS.filter(t=>gLines[t]).map(t=>gLines[t]+' × '+tn(t,'')).join(', ')+' → '+E.map(([t,q])=>q+' × '+tn(t,typeP())).join(', '));
+     if((rec.desc||'')!==desc)ch.push('description');if((rec.url||'')!==url)ch.push('link');if(pch2)ch.push('proof image');
+     if(!ch.length){w.close();return}
+     /* proof for platforms added during this edit: reuse the existing screenshot */
+     let pv=null;if(proof){if(/^data:/.test(proof))pv=proof;else if(!pch2&&newRows.length){try{pv=await imgData(proof)}catch(x){pv=null}}}
+     const moved=rec.clientId!==cid;
+     keepRows.forEach(({o,q})=>{Object.assign(o,{clientId:cid,date:d,qty:q,desc,url,groupId:gid,hasProof:!!proof,editedAt:now});if(pch2)o.proof=proof});
+     newRows.forEach(r=>{r.proof=pv;r.hasProof=!!pv});
+     S.acts=S.acts.filter(a=>!delIds.includes(a.id));S.acts.push(...newRows);let pp=[];
+     if(!await persist(async()=>{
+      if(delRows.some(a=>a.hasProof))pp=await proofPaths(delIds);
+      for(const{o}of keepRows)await DB.upd('acts',o);
+      if(newRows.length)await DB.ins('acts',newRows);
+      if(delIds.length)await DB.delMany('acts',delIds);
+      const fin=[...keepRows.map(x=>x.o),...newRows];
+      if(pch2){for(const p of P){const rp=fin.filter(r=>r.platform===p);if(rp.length)await DB.proofs(rp.map(r=>r.id),proof,rp[0])}}
+      else if(proof){if(moved)for(const{o}of keepRows)if(o.hasProof)await DB.moveProof(o);if(newRows.length&&pv)for(const p of[...new Set(newRows.map(r=>r.platform))]){const rp=newRows.filter(r=>r.platform===p);await DB.proofs(rp.map(r=>r.id),pv,rp[0])}}
+     }))return;
+     if(pp.length)cleanupProofs(pp);
+     P.forEach(p=>log('Edited','Daily activity',cid,p,'Changed '+ch.join(', ')+` (${dLabel(d)})`));oldP.filter(p=>!P.includes(p)).forEach(p=>log('Removed','Daily activity',cid,p,`Activity removed from ${PL[p]?PL[p].n:p} (${dLabel(d)})`));
+     save();w.close();toast('Activity updated · totals recalculated','ok');refresh();return}
+    const recent=S.acts.find(a=>a.clientId===cid&&P.includes(a.platform)&&a.date===d&&now-a.createdAt<120000&&E.some(([t,q])=>a.type===t&&a.qty===q));
+    const ex=S.acts.filter(a=>a.clientId===cid&&P.includes(a.platform)&&a.date===d&&merged[a.type]);
+    if(recent||ex.length){const ok=await confirmBox(recent?`<b>This looks like a duplicate.</b> The same ${esc(tn(recent.type,recent.platform))} entry for ${esc(c.name)} on ${PL[recent.platform].n} (${dLabel(d)}) was saved ${ago(recent.createdAt)}. Save it again?`:`${esc(c.name)} already has ${[...new Set(ex.map(a=>a.qty+' × '+tn(a.type,a.platform)+' on '+PL[a.platform].n))].join(', ')} for ${dLabel(d)}. Add these as <b>additional</b> entries? (To correct a number, edit the existing entry instead.)`,{ok:'Save anyway',danger:false,title:'Possible duplicate'});if(!ok)return}
+    const gid=uid('g'),rows=[];P.forEach(p=>E.forEach(([t,q])=>rows.push({id:uid('a'),groupId:gid,clientId:cid,platform:p,date:d,type:t,qty:q,desc,url,proof,hasProof:!!proof,createdAt:now,by:S.settings.adminName})));S.acts.push(...rows);
+    if(!await persist(async()=>{await DB.ins('acts',rows);if(proof)for(const p of P){const rp=rows.filter(r=>r.platform===p);await DB.proofs(rp.map(r=>r.id),proof,rp[0])}}))return;
+    P.forEach(p=>E.forEach(([t,q])=>log('Added','Daily activity',cid,p,`${q} × ${tn(t,p)} on ${dLabel(d)}${multi?' · same activity on '+names:''}`)));
+    save();w.close();const tot=E.reduce((s,x)=>s+x[1],0);toast(`Saved ${tot} item${tot>1?'s':''} for ${c.name}${multi?' on '+P.length+' platforms':''} · dashboard updated`,'ok');refresh();
    }finally{working=false;busy(btn,false)}};
  }})}
-
-async function delAct(id){const a=S.acts.find(x=>x.id===id);if(!a)return;const c=cById(a.clientId);if(!await confirmBox(`Delete <b>${a.qty} × ${esc(tn(a.type,a.platform))}</b> for ${esc(c?c.name:'')} on ${esc(platformLabel(a))} (${dLabel(a.date)})? Monthly totals and reports will be recalculated.`,{ok:'Delete record'}))return;S.acts=S.acts.filter(x=>x.id!==id);let pp=[];if(!await persist(async()=>{if(a.hasProof)pp=await proofPaths([id]);await DB.del('acts',id)}))return;if(pp.length)cleanupProofs(pp);log('Deleted','Daily activity',a.clientId,a.platform,`${a.qty} × ${tn(a.type,a.platform)} on ${dLabel(a.date)}`);save();toast('Record deleted · totals recalculated','ok');refresh()}
+async function imgData(u){if(/^data:/.test(u))return u;const r=await fetch(u);if(!r.ok)throw new Error('image');const b=await r.blob();return await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(b)})}
+async function delAct(id){const a=S.acts.find(x=>x.id===id);if(!a)return;const e=entriesOf([a])[0],rows=e.all,ids=rows.map(r=>r.id),c=cById(a.clientId);
+ if(!await confirmBox(`Delete <b>${esc(entryText(e))}</b> for ${esc(c?c.name:'')} on ${esc(entryNames(e))} (${dLabel(a.date)})?${e.platforms.length>1?' This removes it from every platform it was published on.':''} Monthly totals and reports will be recalculated.`,{ok:'Delete record'}))return;
+ S.acts=S.acts.filter(x=>!ids.includes(x.id));let pp=[];if(!await persist(async()=>{if(rows.some(r=>r.hasProof))pp=await proofPaths(ids);await DB.delMany('acts',ids)}))return;if(pp.length)cleanupProofs(pp);
+ e.platforms.forEach(p=>log('Deleted','Daily activity',a.clientId,p,`${rows.filter(r=>r.platform===p).map(r=>r.qty+' × '+tn(r.type,p)).join(', ')} on ${dLabel(a.date)}${e.platforms.length>1?' · same activity on '+entryNames(e):''}`));save();toast('Record deleted · totals recalculated','ok');refresh()}
 
 /* ================= forms: performance ================= */
 function mMetric(rec,pre={}){
@@ -969,7 +1117,7 @@ async function delMet(id){const m=S.mets.find(x=>x.id===id);if(!m)return;const c
 
 /* ================= forms: client ================= */
 const COLORS=['#1e3a8a','#0f766e','#b45309','#334155','#9d174d','#166534','#7c2d12','#1d4ed8'];
-function pchips(name,list,checked){return`<div class="pchips">${list.map(p=>`<label class="pchip${checked.includes(p)?' on':''}"><input type="checkbox" name="${name}" value="${p}"${checked.includes(p)?' checked':''}>${pIcon(p,30)}${PL[p].n}</label>`).join('')}</div>`}
+function pchips(name,list,checked){return`<div class="pchips">${list.map(p=>`<label class="pchip${checked.includes(p)?' on':''}"><input type="checkbox" name="${name}" value="${p}"${checked.includes(p)?' checked':''}>${pIcon(p,30)}<span class="pn">${PL[p].n}</span></label>`).join('')}</div>`}
 function bindChips(root){$$('.pchip input',root).forEach(i=>i.onchange=()=>i.closest('.pchip').classList.toggle('on',i.checked))}
 function mClient(rec){const ed=!!rec;let logo=rec?rec.logo:null;
  modal({title:ed?'Edit client':'Add client',body:`<form id="cf" novalidate>
@@ -984,7 +1132,7 @@ function mClient(rec){const ed=!!rec;let logo=rec?rec.logo:null;
   F.logo.onchange=async()=>{try{logo=await readImg(F.logo.files[0],256);pv()}catch(e){$('#cerr',w).textContent=e.message}F.logo.value=''};$('#clr',w).onclick=()=>{logo=null;pv()};
   F.onsubmit=async e=>{e.preventDefault();const err=$('#cerr',w);err.textContent='';const name=F.name.value.trim(),pl=$$('input[name=pl]:checked',F).map(i=>i.value);
    if(name.length<2)return err.textContent='Enter the client’s name.';if(S.clients.some(c=>c.id!==(rec&&rec.id)&&c.name.toLowerCase()===name.toLowerCase()))return err.textContent='A client with this name already exists.';if(!pl.length)return err.textContent='Select at least one platform.';
-   if(ed){const removed=rec.platforms.filter(p=>!pl.includes(p)&&S.acts.some(a=>a.clientId===rec.id&&platformsOf(a).includes(p)));if(removed.length&&!await confirmBox(`You removed ${removed.map(p=>PL[p].n).join(', ')}, which already has saved records. Those records stay saved and still count in past reports, but no new entries can be added for it. Continue?`,{ok:'Continue',danger:false}))return;
+   if(ed){const removed=rec.platforms.filter(p=>!pl.includes(p)&&S.acts.some(a=>a.clientId===rec.id&&a.platform===p));if(removed.length&&!await confirmBox(`You removed ${removed.map(p=>PL[p].n).join(', ')}, which already has saved records. Those records stay saved and still count in past reports, but no new entries can be added for it. Continue?`,{ok:'Continue',danger:false}))return;
     Object.assign(rec,{name,company:F.company.value.trim(),contact:F.contact.value.trim(),notes:F.notes.value.trim(),platforms:pl,logo});S.access.forEach(a=>a.projects.forEach(x=>{if(x.clientId===rec.id)x.platforms=x.platforms.filter(p=>pl.includes(p))}));if(!await persist(()=>DB.upd('clients',rec)))return;log('Edited','Client',rec.id,'',name)}
    else{const c={id:uid('c'),name,company:F.company.value.trim(),contact:F.contact.value.trim(),notes:F.notes.value.trim(),platforms:pl,logo,color:col,createdAt:Date.now()};S.clients.push(c);if(!await persist(()=>DB.ins('clients',c)))return;log('Created','Client',c.id,'',name)}
    save();w.close();toast(ed?'Client updated':'Client added','ok');refresh()};
@@ -1095,7 +1243,6 @@ function portalCtx(){if(!SES.loginId){const a0=S.access.find(a=>a.projects.some(
  const acc=loginById(SES.loginId),projs=loginProjects(acc),pr=projs.find(p=>p.clientId===SES.clientId)||projs[0]||null;if(pr)SES.clientId=pr.clientId;
  const c=pr?cById(pr.clientId):null;return{acc,projs,c,perm:c?c.platforms.filter(p=>pr.platforms.includes(p)):[]}}
 function projBar(projs,cid){return projs.length>1?`<div class="projbar"><span class="pl">Your projects · ${projs.length}</span><div class="projs" role="tablist" aria-label="Your projects">${projs.map(p=>{const pc=cById(p.clientId),on=pc.id===cid;return`<button role="tab" aria-selected="${on}" class="${on?'on':''}" data-act="pProj" data-id="${pc.id}"><img src="${clientLogo(pc)}" alt=""><span>${esc(pc.name)}</span></button>`}).join('')}</div></div>`:''}
-async function loadPortalReports(clientId){const box=$('#portalSavedReports');if(!box||MODE!=='cloud')return;try{const{data,error}=await SB.from('reports').select('id,title,period_from,period_to,file_format,file_path,created_at').eq('client_id',clientId).eq('period','monthly').order('created_at',{ascending:false}).limit(12);if(error)throw error;const rows=[];for(const r of data||[]){const{data:link,error:se}=await SB.storage.from('report-files').createSignedUrl(r.file_path,3600);if(!se&&link?.signedUrl)rows.push({...r,url:link.signedUrl})}box.innerHTML=rows.length?`<div class="card" style="margin-top:18px"><div class="ch"><h2>Shared monthly reports</h2><p class="sub">Reports generated by your account manager</p></div><div class="cb">${rows.map(r=>`<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line2)"><div style="flex:1"><b>${esc(r.title)}</b><div class="hint">${dLabel(r.period_from)} – ${dLabel(r.period_to)} · PDF</div></div><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${I('dl')} Download</a></div>`).join('')}</div></div>`:'<div class="card empty" style="margin-top:18px"><b>No shared reports yet</b>Your account manager’s monthly PDF reports will appear here.</div>'}catch(e){console.warn('Could not load shared reports',e)}}
 function showPortal(){bootDone();$('#admin').hidden=true;$('#login').hidden=true;const P=$('#portal');P.hidden=false;
  const{acc,projs,c,perm}=portalCtx();
  if(!acc||(!acc.active&&!SES.preview)){setSes(null);toast('Your access is no longer active.','bad');return showLogin()}
@@ -1107,10 +1254,10 @@ function showPortal(){bootDone();$('#admin').hidden=true;$('#login').hidden=true
  P.innerHTML=`${top}
  <div class="pwrap fade">${projBar(projs,c.id)}<div class="welcome"><img src="${clientLogo(c)}" alt=""><div class="w"><h2>Welcome, ${esc(c.name)}</h2><p>Your social media performance for ${mLabel(k)}</p><span class="ro">${I('lock')} View-only access</span></div><select id="pm" aria-label="Month">${monthOptions(k)}</select></div>
  <div class="stats">${statCard('Total posts',A.posts,'post','#2346d8','',chg(A.posts,PA.posts,hp),cl)}${statCard('Total reels',A.reels,'reel','#E1306C','',chg(A.reels,PA.reels,hp),cl)}${statCard('Total videos',A.videos,'video','#D97706','',chg(A.videos,PA.videos,hp),cl)}${statCard('Total stories',A.stories,'story','#0d8a4e','',chg(A.stories,PA.stories,hp),cl)}${statCard('Total reach',M.has.reach?M.reach:null,'reach','#0284c7',M.has.reach?'':'Not yet reported')}${statCard('Total views',M.has.views?M.views:null,'eye','#dc2626',M.has.views?'':'Not yet reported')}${statCard('New followers',M.has.newFollowers?M.newFollowers:null,'fol','#7c2d12',M.has.newFollowers?'Gained this month':'Not yet reported')}${statCard('Total content',A.total,'layers','#0e7490','All platforms below',chg(A.total,PA.total,hp),cl)}</div>
- <div class="hero" style="margin:24px 0 12px"><div><h2 style="font-size:20px">Your platforms</h2><p>Tap a platform for its detailed report</p></div><span class="sp"></span><button class="btn" data-act="pPDF">${I('dl')} PDF report</button><button class="btn" data-act="pXLS">${I('xl')} Excel report</button></div>
- <div class="pgrid">${perm.length?perm.map(p=>{const pa_=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),pm=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));return`<div class="card pcard click" data-act="pDetail" data-p="${p}" role="button" tabindex="0"><div class="pch">${pIcon(p,34)}<b>${PL[p].n}</b><span class="chev">${I('chev')}</span></div><div class="kv">${PV[p].c.slice(0,3).map(([l,ts])=>`<div><small>${l}</small><b>${fmt(ts.reduce((s,t)=>s+pa_[t],0))}</b></div>`).join('')}</div><div class="kv">${PV[p].m.slice(0,3).map(m=>`<div class="${(m==='engagement'?pm.has.engagement:pm.has[m])?'':'na'}"><small>${ML(m,p)}</small><b>${m==='engagement'?(pm.has.engagement?fmt(pm.engagement):'—'):mv(pm,m)}</b></div>`).join('')}</div></div>`}).join(''):'<div class="card empty"><b>No platforms shared yet</b>Your account manager hasn’t enabled any platforms for you.</div>'}</div><div id="portalSavedReports"></div>
+ <div class="hero" style="margin:24px 0 12px"><div><h2 style="font-size:20px">Your platforms</h2><p>Tap a platform for its detailed report</p></div><span class="sp"></span><button class="btn pri" data-act="pView">${I('eye')} View monthly report</button><button class="btn" data-act="pPDF">${I('dl')} Monthly report (PDF)</button><button class="btn" data-act="pXLS">${I('xl')} Excel report</button></div>
+ <div class="pgrid">${perm.length?perm.map(p=>{const pa_=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),pm=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));return`<div class="card pcard click" data-act="pDetail" data-p="${p}" role="button" tabindex="0"><div class="pch">${pIcon(p,34)}<b>${PL[p].n}</b><span class="chev">${I('chev')}</span></div><div class="kv">${PV[p].c.slice(0,3).map(([l,ts])=>`<div><small>${l}</small><b>${fmt(ts.reduce((s,t)=>s+pa_[t],0))}</b></div>`).join('')}</div><div class="kv">${PV[p].m.slice(0,3).map(m=>`<div class="${(m==='engagement'?pm.has.engagement:pm.has[m])?'':'na'}"><small>${ML(m,p)}</small><b>${m==='engagement'?(pm.has.engagement?fmt(pm.engagement):'—'):mv(pm,m)}</b></div>`).join('')}</div></div>`}).join(''):'<div class="card empty"><b>No platforms shared yet</b>Your account manager hasn’t enabled any platforms for you.</div>'}</div>
  <p class="hint" style="margin-top:22px;text-align:center">Figures are calculated from the daily work your account manager records. “—” means a figure hasn’t been reported yet.</p></div>`;
- counters(P);loadPortalReports(c.id);
+ counters(P);
 }
 function pDetail(p){const{c,perm}=portalCtx();if(!c||!perm.includes(p))return;const k=UI.pm,[a,b]=monthR(k),A=sumTypes(actsIn({client:c.id,platform:p,from:a,to:b})),M=sumMets(metsIn({client:c.id,platform:p,from:a,to:b}));
  const last=monthsIn(monthR(prevMonth(prevMonth(prevMonth(prevMonth(prevMonth(k))))))[0],b);
@@ -1119,7 +1266,9 @@ function pDetail(p){const{c,perm}=portalCtx();if(!c||!perm.includes(p))return;co
  <div class="kv" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${tiles.map(t=>`<div class="${t[2]?'':'na'}"><small>${t[0]}</small><b>${t[1]}</b>${t[3]?`<small>${t[3]}</small>`:''}</div>`).join('')}</div>
  ${M.followers!=null?`<p class="hint" style="margin-top:10px">Current followers: <b>${fmt(M.followers)}</b></p>`:''}
  <div class="sec" style="margin-top:18px">Last 6 months</div><div class="scroll"><table class="tbl stack"><thead><tr><th>Month</th><th class="n">Content</th>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<th class="n">${ML(m,p)}</th>`).join('')}</tr></thead><tbody>${last.slice().reverse().map(mk=>{const[x,y]=monthR(mk),aa=sumTypes(actsIn({client:c.id,platform:p,from:x,to:y})),mm=sumMets(metsIn({client:c.id,platform:p,from:x,to:y}));return`<tr><td>${mLabel(mk)}</td><td class="n">${fmt(aa.total)}</td>${PV[p].m.filter(m=>m!=='engagement').map(m=>`<td class="n">${mv(mm,m)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`,foot:`<button class="btn pri" data-x>Close</button>`})}
-function portalReport(kind){const{c,perm}=portalCtx();if(!c)return;if(!perm.length){toast('No platforms are shared with you yet.','bad');return}const[a,b]=monthR(UI.pm);const R=buildReport({type:'monthly',client:c.id,platforms:perm,period:'monthly',from:a,to:b});kind==='pdf'?exportPDF(R):exportXLS(R)}
+function portalCfg(){const{c,perm}=portalCtx();if(!c)return null;if(!perm.length){toast('No platforms are shared with you yet.','bad');return null}const[a,b]=monthR(UI.pm);return{type:'cmr',client:c.id,platforms:perm,period:'monthly',from:a,to:b}}
+function portalReport(kind){const cfg=portalCfg();if(!cfg)return;if(kind==='pdf')return exportCMR(buildCMR(cfg));return exportXLS(buildReport({...cfg,type:'monthly'}))}
+function pView(){const cfg=portalCfg();if(!cfg)return;const R=buildCMR(cfg);modal({title:'Monthly report · '+R.periodLabel,wide:true,body:cmrHTML(R),foot:`<button class="btn ghost" data-x>Close</button><button class="btn pri" id="pvd">${I('dl')} Download PDF</button>`,onMount:w=>{$('#pvd',w).onclick=e=>runExport(e.currentTarget,()=>exportCMR(R))}})}
 
 /* ================= global events ================= */
 function mForgot(){const pre=($('#lf')&&$('#lf').u.value.trim())||'';modal({title:'Reset your password',body:`<form id="fpf" novalidate><p class="hint" style="margin-top:0">Enter your login email. We’ll send you a link to choose a new password.</p>
@@ -1147,12 +1296,12 @@ const ACT={
  histClient:(d,b,e)=>{e.preventDefault();Object.assign(UI.af,{client:d.id,platform:'',type:'',from:'',to:'',q:'',lim:40});location.hash='#activity'},
  clearPf:(d,b,e)=>{e.preventDefault();Object.assign(UI.pf,{client:'',platform:'',kind:'',from:'',to:''});render()},
  moreAu:()=>{UI.au.lim+=100;refresh()},
- clientReport:d=>{Object.assign(UI.rep,{type:'individual',client:d.id,platform:'',period:'monthly',month:UI.cm[d.id]||ym(today())});UI.lastRep=buildReport(cfgFromUI());location.hash='#reports'},
+ clientReport:d=>{Object.assign(UI.rep,{type:'cmr',client:d.id,platform:'',period:'monthly',month:UI.cm[d.id]||ym(today())});UI.lastRep=buildReport(cfgFromUI());location.hash='#reports'},
  pdf:(d,b)=>runExport(b,()=>exportPDF(UI.lastRep)),xls:(d,b)=>runExport(b,()=>exportXLS(UI.lastRep)),
- pPDF:(d,b)=>runExport(b,()=>portalReport('pdf')),pXLS:(d,b)=>runExport(b,()=>portalReport('xls')),pDetail:d=>pDetail(d.p),
+ pPDF:(d,b)=>runExport(b,()=>portalReport('pdf')),pXLS:(d,b)=>runExport(b,()=>portalReport('xls')),pDetail:d=>pDetail(d.p),shareRep:()=>{if(UI.lastRep&&UI.lastRep.kind==='cmr')mShareReport(UI.lastRep)},pView:()=>pView(),
  proof:async d=>{const a=S.acts.find(x=>x.id===d.id);if(a)await getProof(a);if(a&&a.proof)modal({title:'Media proof',wide:true,body:`<img src="${a.proof}" alt="Proof" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">`,foot:`<button class="btn pri" data-x>Close</button>`})},
  forgot:()=>mForgot(),pName:()=>mName(),pCrmName:()=>mCrmName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),install:()=>mInstall(),
- logout:async()=>{if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
+ logout:async()=>{flushLogs();if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
  resetDemo:async()=>{if(!await confirmBox('Replace all data in this browser with fresh demo data? Everything you added will be removed.',{ok:'Reset demo data'}))return;S=seed();save();applyBranding();UI.lastRep=null;toast('Demo data restored','ok');render()}};
 async function runExport(btn,fn){if(btn.disabled)return;const h=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Preparing…';try{await fn()}catch(e){console.error(e);toast('Export failed: '+e.message,'bad')}finally{btn.disabled=false;btn.innerHTML=h}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b){const fn=ACT[b.dataset.act];if(fn){if(b.tagName==='A'&&b.dataset.act!=='histClient')e.preventDefault();closeDD();fn(b.dataset,b,e)}return}if(!e.target.closest('.prof'))closeDD()});
@@ -1165,23 +1314,23 @@ document.addEventListener('change',e=>{const t=e.target;
  else if(t.dataset.cm){UI.cm[t.dataset.cm]=t.value;refresh()}
  else if(t.id==='pm'){UI.pm=t.value;showPortal()}
  else if(t.dataset.f){const box=t.closest('.filters');const st=box.id==='afl'?UI.af:box.id==='pfl'?UI.pf:box.id==='anf'?UI.an:box.id==='auf'?UI.au:null;if(!st)return;st[t.dataset.f]=t.value;if(box.id==='afl')st.lim=40;if(box.id==='anf'&&st.from&&st.to&&st.from>st.to){toast('“From” must be before “To”.','bad');return}if(t.dataset.f!=='q')refresh()}
- else if(t.closest('#rf')){const F=t.closest('#rf'),r=UI.rep;const n=t.name;r[n]=t.value;if(n==='type'){const map={daily:'daily',weekly:'weekly',monthly:'monthly',yearly:'yearly',custom:'custom'};if(map[r.type])r.period=map[r.type];if(r.type==='individual'&&!r.client)r.client=S.clients[0]?S.clients[0].id:'';if(r.type==='all')r.client='';if(r.type==='platform'&&!r.platform)r.platform=PIDS.find(p=>S.clients.some(c=>c.platforms.includes(p)))||''}if(n==='period'||n==='type')refresh()}});
+ else if(t.closest('#rf')){const F=t.closest('#rf'),r=UI.rep;const n=t.name;r[n]=t.value;if(n==='type'){const map={daily:'daily',weekly:'weekly',monthly:'monthly',yearly:'yearly',custom:'custom'};if(map[r.type])r.period=map[r.type];if((r.type==='individual'||r.type==='cmr')&&!r.client)r.client=S.clients[0]?S.clients[0].id:'';if(r.type==='cmr')r.period='monthly';if(r.type==='all')r.client='';if(r.type==='platform'&&!r.platform)r.platform=PIDS.find(p=>S.clients.some(c=>c.platforms.includes(p)))||''}if(n==='period'||n==='type')refresh()}});
 let qT;document.addEventListener('input',e=>{const t=e.target;if(t.id==='cq'){UI.cq=t.value;$('#clist').innerHTML=clientList(!!t.dataset.manage)}else if(t.dataset.f==='q'){UI.af.q=t.value;clearTimeout(qT);qT=setTimeout(()=>{const pos=t.selectionStart;refresh();const n=$('[data-f=q]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}},350)}});
 document.addEventListener('submit',e=>{if(e.target.id!=='rf')return;e.preventDefault();const r=UI.rep,err=$('#rerr');err.textContent='';const F=e.target;['type','client','platform','period','date','month','year','from','to'].forEach(n=>{if(F[n])r[n]=F[n].value});
- if(r.type==='individual'&&!r.client)return err.textContent='Choose a client for an individual report.';if(r.type==='platform'&&!r.platform)return err.textContent='Choose a platform for a platform-wise report.';if(r.period==='custom'&&(!r.from||!r.to||r.from>r.to))return err.textContent='Choose a valid custom date range.';if((r.period==='daily'||r.period==='weekly')&&!r.date)return err.textContent='Choose a date.';
+ if(r.type==='cmr')r.period='monthly';if((r.type==='individual'||r.type==='cmr')&&!r.client)return err.textContent='Choose a client for this report.';if(r.type==='platform'&&!r.platform)return err.textContent='Choose a platform for a platform-wise report.';if(r.period==='custom'&&(!r.from||!r.to||r.from>r.to))return err.textContent='Choose a valid custom date range.';if((r.period==='daily'||r.period==='weekly')&&!r.date)return err.textContent='Choose a date.';
  const btn=F.querySelector('button.pri');btn.disabled=true;btn.innerHTML='<span class="spin"></span> Calculating…';setTimeout(()=>{UI.lastRep=buildReport(cfgFromUI());refresh();const o=$('#repOut');o&&o.scrollIntoView({behavior:'smooth',block:'start'})},250)});
 
 /* ================= boot ================= */
 function boot(){
  if(!SES){showLogin();return}
- if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;setTimeout(render,280);if(location.hash.slice(1)==='reports'||location.hash.slice(1)==='overview'){lib('jspdf').catch(()=>{})}}
+ if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;render();setTimeout(()=>lib('jspdf').catch(()=>{}),3000)}
  else render();
 }
 async function start(){
  load();
  const H0=location.hash,REC=/(^#|&)type=recovery(&|$)/.test(H0),LERR=/(^#|&)error_description=/.test(H0)?decodeURIComponent((H0.match(/error_description=([^&]*)/)||[])[1]||'').replace(/\+/g,' '):'';let recShown=false;
  const T0=performance.now(),tm=l=>console.info('[startup] '+l+' '+Math.round(performance.now()-T0)+' ms');
- bootStep('Checking connection');
+ bootStep('Checking connection');lib('supabase').catch(()=>{});
  try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),10000);const r=await fetch('/api/config',{cache:'no-store',signal:ac.signal});clearTimeout(to);if(r.ok&&(r.headers.get('content-type')||'').includes('json'))CFG=await r.json()}catch(e){console.warn('/api/config',e)}tm('config');
  if(CFG&&CFG.configured&&CFG.supabaseUrl&&CFG.supabaseAnonKey){bootStep('Connecting to the database');
   try{await lib('supabase')}catch(e){tm('database library failed');bootStep('The database library could not be downloaded. Check your internet connection and try again.','Couldn’t connect',true);return}tm('database library');

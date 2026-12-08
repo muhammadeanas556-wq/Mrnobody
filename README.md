@@ -18,8 +18,8 @@ Your Supabase project: `https://wzreyqbjlxpzmchxwafq.supabase.co`
 1. Open your project → **SQL Editor → New query**. Paste everything from `supabase/schema.sql` and click **Run**.
 2. New query again: paste everything from `supabase/002_tasks_reports_storage.sql` and click **Run**. This adds social accounts, tasks & reminders, saved reports, the uploaded-files register and the 4 private Storage buckets with their access rules.
 3. New query again: paste everything from `supabase/003_multi_project_logins.sql` and click **Run**. This lets one client login (one email + password) see several projects. Existing client logins are moved over automatically.
-4. New query again: paste everything from `supabase/004_multi_platform_activities_combined_reports.sql` and click **Run**. This adds multi-platform activity storage, updates client report permissions, and enables combined monthly report sharing. Existing activity rows are backfilled to their original single platform.
-   All four files are safe to run again. If you re-run `schema.sql`, `002` or `003`, run the later migrations again in order.
+4. New query again: paste everything from `supabase/004_multi_platform_activities.sql` and click **Run**. This lets one daily activity cover several platforms (adds one column; nothing is changed or deleted).
+   All four files are safe to run again. If you ever re-run `schema.sql` or `002`, run `003` again afterwards.
 5. Open **Authentication → Users → Add user → Create new user**. Enter *your* admin email and password, and tick **Auto Confirm User**.
 6. Back in **SQL Editor**, run this with your own email and name:
    ```sql
@@ -66,9 +66,9 @@ Never upload a `.env` file containing a secret key.
 | Add / edit / delete a client, with logo and platforms | Sidebar → **Add Client** |
 | Create a client login with **one or more projects**; change its **email & password**; add / remove projects; choose visible platforms per project; activate/deactivate | Sidebar → **Client Access** → *Create client login* / *Edit login* |
 | Change **your own** admin email & password | Profile (top right) → **Change email & password** |
-| Record daily work | **Add Daily Activity** (on phones, the blue button) |
+| Record daily work — tick **one or several platforms** for the same content (e.g. one reel on Facebook + Instagram + YouTube) | **Add Daily Activity** (on phones, the blue button) |
 | Reach, views, followers, etc. | Dashboard → **Performance** tab, or inside a client/platform |
-| PDF / Excel reports | Dashboard → **Reports** tab. Clients download their own reports from their portal. |
+| Short one-page **Client monthly report** (all of a client's platforms in one PDF), plus the detailed PDF / Excel reports | Dashboard → **Reports** tab → *Client monthly report*, then **Download PDF** or **Share with client**. Clients open and download their own monthly report from their portal (**View monthly report**). |
 | CRM logo, name and app icon | Profile → **Change CRM logo** / **Change CRM app icon** |
 
 After you create or change a client login, a **Login details** box shows the website, email and password so you can copy and send them to the client.
@@ -91,7 +91,7 @@ When you change the app icon, the version number goes up (`/api/icon?v=N`, `/api
   - **Client:** one login (one email + password) can be given any number of projects. Read-only access to those projects only, and only to the platforms you enabled for each project. A project that isn't assigned to the login is never returned by the database.
   - **Deactivated client:** sees nothing and is also blocked from signing in.
   - **Audit log:** can be added to and read, never edited or deleted.
-  - **Storage:** all 4 buckets are private. The admin has full access. A client can only open files in their own folder, and post images / reports only for the platforms you enabled. A combined report is shown only when that login is permitted to see every platform included in the PDF; the client portal's own report generator always uses that login's permitted platform set. Files open through signed links that expire after 1 hour.
+  - **Storage:** all 4 buckets are private. The admin has full access. A client can only open files in their own folder, and post images / reports only for the platforms you enabled. Files open through signed links that expire after 1 hour.
 - Overlapping performance periods for the same client and platform are refused by the database, so nothing is counted twice.
 
 ## Files
@@ -109,12 +109,13 @@ icons/                  default icons (used until you upload your own)
 supabase/schema.sql     tables, security rules, make_admin()
 supabase/002_tasks_reports_storage.sql   social accounts, tasks, reports, files, Storage buckets + rules
 supabase/003_multi_project_logins.sql    one client login → many projects (client_logins, client_login_projects + rules)
-supabase/004_multi_platform_activities_combined_reports.sql  multi-platform activity + combined monthly report permissions
+supabase/004_multi_platform_activities.sql   group_id column: one activity on several platforms
 ```
 
 ## Notes and limits
+- **Multi-platform activities:** each platform keeps its own row (so client permissions and per-platform numbers stay exact). Rows saved together share a `group_id`; the CRM shows them as one activity and counts the content once in combined totals (one reel on Facebook + Instagram = 1 reel in the client total, 1 on each platform). Records saved before this update have no `group_id` and count exactly as before — they are not merged automatically. Open one and tick more platforms to turn it into a multi-platform activity.
 - **Images:** proof screenshots go to Supabase Storage (`post-images`). Screenshots saved before this update stay in the database and still open normally. Logos and profile pictures are small and stay in the database.
-- **Reports:** every PDF / Excel report the admin exports is also saved to Storage (`report-files`) and listed in the `reports` table. Client monthly PDFs are combined across their permitted platforms, kept compact, and listed in that client's portal. Reports can always be recreated from saved daily records.
+- **Reports:** every PDF / Excel report the admin exports is also saved to Storage (`report-files`) and listed in the `reports` table, so past reports are kept. Reports can always be recreated from the saved daily records.
 - **Tables without screens yet:** `tasks` (tasks & reminders), `social_accounts` (page handles / URLs) and the `client-documents` bucket are ready in the database with security rules, but the current CRM has no screen for them. Adding those screens would be a design change, so it was left out.
 - **Data loading:** the app loads all records after login and calculates in the browser. That's fast for thousands of records; much larger volumes would need server-side summaries later.
 - **CDN libraries:** PDF (jsPDF), Excel (SheetJS), charts (Chart.js), platform logos (Font Awesome) and the Supabase client load from cdnjs / jsDelivr.
