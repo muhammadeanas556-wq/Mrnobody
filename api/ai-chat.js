@@ -8,8 +8,9 @@ const {
 } = require('./_supa');
 const { TOOL_DECLARATIONS, executeTool } = require('./_ai_tools');
 
-const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_ROUNDS = 8;
 const MAX_HISTORY_TURNS = 8;
+const MAX_MESSAGE_CHARS = 12000; // Supports 5+ minute spoken instructions
 const PER_ATTEMPT_TIMEOUT_MS = 16000;
 const TOTAL_GEMINI_BUDGET_MS = 25000; // Matches vercel.json maxDuration: 30 with safe 5s buffer
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -268,10 +269,224 @@ function detectPlatformInSentence(q) {
   return map[m[1].toLowerCase()] || m[1].toLowerCase();
 }
 
+function parseMetricNumber(raw) {
+  if (!raw) return null;
+  const s = String(raw).toLowerCase().replace(/,/g, '').trim();
+  const km = s.match(/^(\d+(?:\.\d+)?)\s*(k|thousand)$/);
+  if (km) return Math.round(Number(km[1]) * 1000);
+  const mm = s.match(/^(\d+(?:\.\d+)?)\s*(m|million)$/);
+  if (mm) return Math.round(Number(mm[1]) * 1000000);
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+function parseAllMetricsInSentence(message) {
+  const m = {};
+  const viewsM = message.match(/(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|m|million)?)\s+views?\b/i)
+    || message.match(/\bviews?\s*(?:to|of|is|are|=|:)?\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|m|million)?)/i);
+  if (viewsM) { const v = parseMetricNumber(viewsM[1]); if (v !== null) m.views = v; }
+
+  const reachM = message.match(/(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|m|million)?)\s+reach\b/i)
+    || message.match(/\breach\s*(?:to|of|is|are|=|:)?\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|m|million)?)/i);
+  if (reachM) { const v = parseMetricNumber(reachM[1]); if (v !== null) m.reach = v; }
+
+  const newFolM = message.match(/\b(?:gained|received|added|got)\s+(\d[\d,]*)\s+(?:new\s+)?followers?\b/i)
+    || message.match(/\b(\d[\d,]*)\s+new\s+followers?\b/i);
+  if (newFolM) { const v = parseMetricNumber(newFolM[1]); if (v !== null) m.new_followers = v; }
+
+  // Follower growth: "previously ... 68 ... now ... 100" OR "from 68 to 100" OR "today ... 100 followers, whereas previously ... 68"
+  const fg1 = message.match(/(?:previous(?:ly)?(?:\s+followers?)?(?:\s+(?:were|was|had))?\s*(?:there\s+were\s+)?(\d[\d,]*))[\s\S]{0,90}?(?:now(?:\s+(?:they\s+)?(?:have|has|total\s+is|are|is))?\s*(\d[\d,]*))/i);
+  const fg2 = message.match(/(?:now|today)[\s\S]{0,40}?(?:has|have)\s+(\d[\d,]*)\s+followers?[\s\S]{0,60}?previous(?:ly)?[\s\S]{0,30}?(\d[\d,]*)/i);
+  const fg3 = message.match(/followers?\s+from\s+(\d[\d,]*)\s+to\s+(\d[\d,]*)/i);
+  if (fg1) {
+    m.previous_followers = parseMetricNumber(fg1[1]);
+    m.followers_total = parseMetricNumber(fg1[2]);
+  } else if (fg2) {
+    m.followers_total = parseMetricNumber(fg2[1]);
+    m.previous_followers = parseMetricNumber(fg2[2]);
+  } else if (fg3) {
+    m.previous_followers = parseMetricNumber(fg3[1]);
+    m.followers_total = parseMetricNumber(fg3[2]);
+  }
+  return m;
+}
+
+// =====================================================================
+// MULTI-TASK EXECUTION PLANNER — handles detailed multi-step voice commands in order
+// Continues independent tasks if one fails, and reports every step's verified status.
+// =====================================================================
+async function tryMultiTaskCrmPlan(message, ctx) {
+  const q = message.toLowerCase();
+  const wantNav = /\bopen\b[\s\S]{0,40}\bprofile\b/i.test(q);
+  const content = parseQtyWord(message);
+  const metrics = parseAllMetricsInSentence(message);
+  const hasMetrics = Object.keys(metrics).length > 0;
+  const wantDailyRep = /\b(generate|create|show)\b[\s\S]{0,30}\b(today'?s?|daily)\s*(performance\s*)?report\b/i.test(q);
+  const wantWeeklyRep = /\b(generate|create|show)\b[\s\S]{0,30}\b(weekly|last\s+7\s+days?)\s*(performance\s*)?report\b/i.test(q);
+  const wantMonthlyRep = /\b(generate|create|show)\b[\s\S]{0,30}\b(monthly)\s*(performance\s*)?report\b/i.test(q);
+  const wantReport = wantDailyRep || wantWeeklyRep || wantMonthlyRep;
+
+  const taskSignals = [wantNav, Boolean(content), hasMetrics, wantReport].filter(Boolean).length;
+  if (taskSignals < 2 && !(metrics.previous_followers !== undefined && metrics.followers_total !== undefined)) {
+    return null; // Not a multi-task command — let single-task Path A or Gemini handle it
+  }
+
+  const matched = await findClientInSentence(message, ctx);
+  if (matched.ambiguous) {
+    return {
+      reply: `Sir, multiple clients matched in your instruction: ${matched.matches.map(m => m.name).join(', ')}. Which client should I execute these tasks for?`,
+      toolCalls: [{ name: 'get_clients', ok: true }],
+    };
+  }
+  if (!matched.client) {
+    return {
+      reply: 'Sir, I understood your multi-step tasks, but could not identify which client they apply to. Please name the client.',
+      toolCalls: [{ name: 'get_clients', ok: true }],
+    };
+  }
+
+  const client = matched.client;
+  const platform = detectPlatformInSentence(q);
+  const planSteps = [];
+  const toolCalls = [];
+  const uiActions = [];
+  const savedRecords = [];
+  let report = null;
+  let mutating = false;
+
+  // Step 1: Open client profile if requested
+  if (wantNav) {
+    try {
+      const nav = await executeTool('navigate_to_client', { client_id: client.id, ...(platform ? { platform } : {}) }, ctx);
+      if (nav.ui_action) uiActions.push(nav.ui_action);
+      toolCalls.push({ name: 'navigate_to_client', ok: true });
+      planSteps.push({ step: planSteps.length + 1, action: `Open ${client.name}'s profile`, status: 'COMPLETED' });
+    } catch (e) {
+      toolCalls.push({ name: 'navigate_to_client', ok: false, error: e.message });
+      planSteps.push({ step: planSteps.length + 1, action: `Open ${client.name}'s profile`, status: 'FAILED', error: e.message });
+    }
+  }
+
+  // Step 2: Calculate follower growth if previous & new total followers were provided
+  let calcGrowth = null;
+  if (metrics.followers_total !== undefined) {
+    try {
+      calcGrowth = await executeTool('calculate_follower_growth', {
+        client_id: client.id,
+        new_total_followers: metrics.followers_total,
+        ...(metrics.previous_followers !== undefined ? { previous_followers: metrics.previous_followers } : {}),
+        ...(platform ? { platform } : {}),
+      }, ctx);
+      toolCalls.push({ name: 'calculate_follower_growth', ok: true });
+      if (calcGrowth.new_followers_gained !== undefined) {
+        metrics.new_followers = calcGrowth.new_followers_gained;
+        planSteps.push({
+          step: planSteps.length + 1,
+          action: `Calculate follower growth (${calcGrowth.previous_followers} → ${calcGrowth.new_total_followers} = ${calcGrowth.new_followers_gained >= 0 ? '+' : ''}${calcGrowth.new_followers_gained})`,
+          status: 'COMPLETED',
+        });
+      }
+    } catch (e) {
+      toolCalls.push({ name: 'calculate_follower_growth', ok: false, error: e.message });
+      planSteps.push({ step: planSteps.length + 1, action: 'Calculate follower growth', status: 'FAILED', error: e.message });
+    }
+  }
+
+  // Step 3: Save daily activity (post/reel/story/etc.) if requested
+  if (content) {
+    try {
+      const act = await executeTool('create_daily_activity', {
+        client_id: client.id,
+        type: content.type,
+        qty: content.qty,
+        ...(platform ? { platform } : {}),
+      }, ctx);
+      mutating = true;
+      savedRecords.push(act);
+      toolCalls.push({ name: 'create_daily_activity', ok: true });
+      planSteps.push({ step: planSteps.length + 1, action: `Record ${content.qty} ${content.label} on ${act.platform}`, status: 'COMPLETED' });
+    } catch (e) {
+      toolCalls.push({ name: 'create_daily_activity', ok: false, error: e.message });
+      planSteps.push({ step: planSteps.length + 1, action: `Record ${content.qty} ${content.label}`, status: 'FAILED', error: e.message });
+    }
+  }
+
+  // Step 4: Save daily performance metrics (views, reach, followers_total, new_followers) if provided
+  const metricArgs = {};
+  for (const k of ['views', 'reach', 'new_followers', 'followers_total']) {
+    if (metrics[k] !== undefined && metrics[k] !== null) metricArgs[k] = metrics[k];
+  }
+  if (Object.keys(metricArgs).length) {
+    try {
+      const mRes = await executeTool('update_daily_report', {
+        client_id: client.id,
+        ...(platform ? { platform } : {}),
+        ...metricArgs,
+      }, ctx);
+      mutating = true;
+      savedRecords.push(mRes);
+      toolCalls.push({ name: 'update_daily_report', ok: true });
+      const desc = Object.entries(metricArgs).map(([k, v]) => `${k.replace('_', ' ')}: ${v.toLocaleString('en-US')}`).join(', ');
+      planSteps.push({ step: planSteps.length + 1, action: `Save metrics (${desc})`, status: 'COMPLETED' });
+    } catch (e) {
+      toolCalls.push({ name: 'update_daily_report', ok: false, error: e.message });
+      planSteps.push({ step: planSteps.length + 1, action: 'Save daily performance metrics', status: 'FAILED', error: e.message });
+    }
+  }
+
+  // Step 5: Generate requested report (daily, weekly, or monthly)
+  if (wantReport) {
+    const repTool = wantMonthlyRep ? 'generate_monthly_report' : wantWeeklyRep ? 'generate_weekly_report' : 'generate_daily_report';
+    const repLabel = wantMonthlyRep ? 'monthly report' : wantWeeklyRep ? 'weekly report' : "today's daily report";
+    try {
+      report = await executeTool(repTool, { client_id: client.id }, ctx);
+      toolCalls.push({ name: repTool, ok: true });
+      planSteps.push({ step: planSteps.length + 1, action: `Generate ${repLabel} for ${client.name}`, status: 'COMPLETED' });
+    } catch (e) {
+      toolCalls.push({ name: repTool, ok: false, error: e.message });
+      planSteps.push({ step: planSteps.length + 1, action: `Generate ${repLabel}`, status: 'FAILED', error: e.message });
+    }
+  }
+
+  const okCount = planSteps.filter(s => s.status === 'COMPLETED').length;
+  const failCount = planSteps.filter(s => s.status === 'FAILED').length;
+  const summaryLines = planSteps.map(s => `${s.step}. ${s.action} — ${s.status}${s.error ? ` (${s.error})` : ''}`);
+  const headline = failCount === 0
+    ? `Done, Sir. All ${okCount} tasks for ${client.name} have been completed and verified.`
+    : `Sir, ${okCount} of ${planSteps.length} tasks for ${client.name} succeeded, and ${failCount} failed.`;
+
+  return {
+    reply: `${headline}\n${summaryLines.join('\n')}`,
+    spokenReply: headline,
+    toolCalls,
+    uiActions,
+    savedRecords,
+    report,
+    planSteps,
+    activeClient: { id: client.id, name: client.name },
+    mutating,
+    task: {
+      taskId: crypto.randomUUID(),
+      description: `${planSteps.length}-step plan for ${client.name}`,
+      status: failCount === 0 ? 'COMPLETED' : (okCount > 0 ? 'COMPLETED' : 'FAILED'),
+      recordsAffected: savedRecords.length,
+      error: failCount ? planSteps.filter(s => s.status === 'FAILED').map(s => s.error).join('; ') : null,
+      completedAt: new Date().toISOString(),
+    },
+    notification: {
+      title: failCount === 0 ? `All ${okCount} tasks completed, Sir.` : `${okCount} completed, ${failCount} failed, Sir.`,
+      kind: failCount === 0 ? 'ok' : 'bad',
+    },
+  };
+}
+
 // =====================================================================
 // PATH A — Direct Fast CRM Intelligence & Direct Execution (Zero Gemini calls, works even during 503/504 outages)
 // =====================================================================
 async function tryFastCrmPath(message, ctx) {
+  const multi = await tryMultiTaskCrmPlan(message, ctx);
+  if (multi) return multi;
+
   const q = message.toLowerCase().trim().replace(/[?.!,]+$/g, '');
 
   // 0) Instant greetings / presence check (<5ms, zero Gemini call)
@@ -570,7 +785,7 @@ async function handle(req, res) {
   const body = await readBody(req, 128 * 1024);
   const message = String(body.message || '').trim();
   if (!message) return send(res, 400, { error: 'Please speak or type a command, Sir.' });
-  if (message.length > 2000) return send(res, 400, { error: 'Message is too long (max 2000 characters).' });
+  if (message.length > MAX_MESSAGE_CHARS) return send(res, 400, { error: `Message is too long (max ${MAX_MESSAGE_CHARS} characters).` });
 
   const uiCtx = (body.context && typeof body.context === 'object') ? body.context : {};
   const ctx = {
@@ -582,17 +797,18 @@ async function handle(req, res) {
     route: typeof uiCtx.route === 'string' ? uiCtx.route.trim() : '',
   };
 
-  // PATH A: Fast direct CRM intelligence & execution (runs even if Gemini is 503/504!)
+  // PATH A: Fast direct CRM intelligence & multi-task execution (runs even if Gemini is 503/504!)
   const fast = await tryFastCrmPath(message, ctx);
   if (fast) {
     return send(res, 200, {
       reply: fast.reply,
-      spokenReply: stripMarkdownForSpeech(fast.reply),
+      spokenReply: stripMarkdownForSpeech(fast.spokenReply || fast.reply),
       toolCalls: fast.toolCalls || [],
       uiActions: fast.uiActions || [],
       savedRecords: fast.savedRecords || [],
       report: fast.report || null,
-      activeClient: ctx.activeClientId ? { id: ctx.activeClientId, name: ctx.activeClientName } : null,
+      planSteps: fast.planSteps || [],
+      activeClient: fast.activeClient || (ctx.activeClientId ? { id: ctx.activeClientId, name: ctx.activeClientName } : null),
       mutating: Boolean(fast.mutating),
       task: fast.task || null,
       notification: fast.notification || null,
