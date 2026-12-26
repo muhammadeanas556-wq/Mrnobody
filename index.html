@@ -190,10 +190,13 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .j-state[data-s="speaking"]{background:#cffafe;color:#0e7490}
 .j-state[data-s="completed"]{background:var(--oks);color:var(--ok)}
 .j-state[data-s="error"]{background:var(--bads);color:var(--bad)}
-.j-wakebar{display:flex;align-items:center;gap:8px;padding:7px 14px;background:#0f172a;color:#cbd5e1;font-size:12px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
-.j-wakebar button{border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.07);color:#fff;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.j-wakebar{display:flex;align-items:center;gap:6px;padding:7px 12px;background:#0f172a;color:#cbd5e1;font-size:12px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
+.j-wakebar button{border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.07);color:#fff;border-radius:999px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .j-wakebar button.on{background:#0284c7;border-color:#38bdf8;color:#fff}
 .j-wakebar .sp{flex:1}
+.j-diag{background:#0b1120;color:#cbd5e1;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px 12px;border-bottom:1px solid #1e293b;max-height:175px;overflow-y:auto}
+.j-diag b{color:#38bdf8}.j-diag .jd-row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid rgba(148,163,184,.12);padding:2px 0}
+.j-diag .jd-log{margin-top:6px;font-size:11px;color:#94a3b8;white-space:pre-wrap}
 .fab-daily{background:#11141a;box-shadow:0 10px 24px -6px rgba(15,19,34,.5),0 0 0 3px rgba(255,255,255,.85)}
 .fab-daily:hover{background:#1f2533}
 .fab-tip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);background:#11141a;color:#fff;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;box-shadow:var(--sh2)}
@@ -1449,26 +1452,79 @@ function mNewPw(){modal({title:'Choose a new password',body:`<form id="npf" nova
  foot:`<button class="btn ghost" data-x>Later</button><button class="btn pri" type="submit" form="npf" id="npsv">${I('check')} Save new password</button>`,onMount:w=>{const F=$('#npf',w);setTimeout(()=>F.p.focus(),50);
   F.onsubmit=async e=>{e.preventDefault();const p=F.p.value,er=$('#nperr',w),btn=$('#npsv',w);er.textContent='';if(p.length<8)return er.textContent='Use at least 8 characters.';if(p!==F.p2.value)return er.textContent='The two passwords don’t match.';
    busy(btn,true);try{const{error}=await SB.auth.updateUser({password:p});if(error)throw error;if(ME&&ME.role==='admin')log('Edited','Admin login','','','Password reset by email link');w.close();toast('Password changed','ok')}catch(x){er.textContent=(x&&x.message)||'Could not change the password.'}finally{busy(btn,false)}}}})}
-/* ================= JARVIS: Personal AI CRM Assistant & Wake-Word System ================= */
-const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1';
-const AI={open:false,el:null,history:[],messages:[],muted:false,busy:false,recording:false,state:'idle',audio:null,recognition:null,wakeOn:false,wakeRec:null,wakePaused:false,activeClient:null};
-const JSTATE_LBL={idle:'Idle',wake:'Wake Word Detected',listening:'Listening',processing:'Processing',executing:'Executing',speaking:'Speaking',completed:'Completed',error:'Error'};
+/* ================= JARVIS: Centralized Voice State Machine & Wake-Word Engine ================= */
+const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1',JSENS_KEY='jarvis_wake_sens_v1';
+const JSTATE_LBL={
+ idle:'Idle',initializing:'Initializing',requesting_permission:'Mic Permission',
+ wake_listening:'Wake Listening',wake_detected:'Wake Detected',command_listening:'Listening',
+ processing:'Processing',speaking:'Speaking',interrupted:'Interrupted',error:'Error',completed:'Completed'
+};
+const AI={
+ open:false,el:null,history:[],messages:[],muted:false,state:'idle',
+ activeClient:null,wakeOn:false,sensitivity:localStorage.getItem(JSENS_KEY)||'normal',
+ rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
+ errStreak:0,lastWakeAt:0,lastSentText:'',lastSentAt:0,
+ audio:null,reqAbort:null,cachedVoice:null,showDiag:false,
+ diag:{perm:'unknown',mic:'off',wakeCount:0,lastRec:'none',lastApi:'none',lastTts:'idle',events:[]}
+};
+function jLog(ev){
+ const ts=new Date().toLocaleTimeString('en-GB',{hour12:false});
+ AI.diag.events.push(`[${ts}] ${ev}`);
+ if(AI.diag.events.length>25)AI.diag.events.shift();
+ if(AI.showDiag)jRenderDiag();
+}
+function jRenderDiag(){
+ if(!AI.el)return;const d=$('#jDiag',AI.el);if(!d)return;
+ d.hidden=!AI.showDiag;if(!AI.showDiag)return;
+ d.innerHTML=`<div class="jd-row"><span>State: <b>${esc(AI.state.toUpperCase())}</b></span><span>Mic: <b>${esc(AI.diag.mic)}</b></span><span>Perm: <b>${esc(AI.diag.perm)}</b></span></div>
+  <div class="jd-row"><span>Wake hits: <b>${AI.diag.wakeCount}</b></span><span>Sensitivity: <b>${esc(AI.sensitivity)}</b></span></div>
+  <div class="jd-row"><span>API: <b>${esc(AI.diag.lastApi)}</b></span><span>TTS: <b>${esc(AI.diag.lastTts)}</b></span></div>
+  <div class="jd-log">${esc(AI.diag.events.slice(-8).join('\n'))}</div>`;
+}
 function jSetState(st,statusText='',pulse=false){
  AI.state=st;
- const fab=$('#aiFab');if(fab){fab.dataset.state=st;fab.classList.toggle('wake-on',AI.wakeOn)}
+ const fab=$('#aiFab');
+ if(fab){
+  const mapped=st==='wake_detected'?'wake':st==='command_listening'?'listening':st==='wake_listening'?'idle':st;
+  fab.dataset.state=mapped;
+  fab.classList.toggle('wake-on',AI.wakeOn&&(st==='wake_listening'||st==='command_listening'||st==='wake_detected'));
+ }
  if(AI.el){
-  const badge=$('#jState',AI.el);if(badge){badge.dataset.s=st;badge.textContent=JSTATE_LBL[st]||st}
+  const badge=$('#jState',AI.el);
+  if(badge){badge.dataset.s=st==='command_listening'?'listening':st==='wake_detected'?'wake':st;badge.textContent=JSTATE_LBL[st]||st}
+  const micBtn=$('#aiMic',AI.el);
+  if(micBtn)micBtn.classList.toggle('rec',st==='command_listening');
   const s=$('#aiSt',AI.el);
   if(!statusText){s.hidden=true;s.innerHTML=''}
   else{s.hidden=false;s.innerHTML=(pulse?'<span class="ai-pulse"></span>':'<span class="spin" style="width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .7s linear infinite"></span>')+`<span>${esc(statusText)}</span>`}
  }
+ jRenderDiag();
 }
-function aiStopAudio(){
+function jClearTimers(){
+ clearTimeout(AI.restartTimer);AI.restartTimer=0;
+ clearTimeout(AI.silenceTimer);AI.silenceTimer=0;
+ clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;
+}
+function jStopRec(){
+ clearTimeout(AI.restartTimer);AI.restartTimer=0;
+ clearTimeout(AI.silenceTimer);AI.silenceTimer=0;
+ if(AI.rec){
+  const r=AI.rec;AI.rec=null;AI.recActive=false;AI.diag.mic='off';
+  r.onresult=r.onerror=r.onend=r.onstart=null;
+  try{r.abort()}catch(e){try{r.stop()}catch(x){}}
+ }
+}
+function aiStopAudio(userInterrupt=false){
+ clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;
  if(AI.audio){try{AI.audio.pause();AI.audio.currentTime=0}catch(e){}AI.audio=null}
  if(window.speechSynthesis){try{window.speechSynthesis.cancel()}catch(e){}}
  if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}
- if(AI.state==='speaking')jSetState('idle');
- if(AI.wakeOn&&AI.wakePaused){AI.wakePaused=false;jStartWake(true)}
+ AI.diag.lastTts=userInterrupt?'interrupted':'stopped';
+ if(userInterrupt){
+  jLog('TTS interrupted by user');
+  if(AI.state==='speaking')jSetState('interrupted');
+  if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');
+ }
 }
 function aiUpdateCtxBar(){
  const fab=$('#aiFab');if(fab)fab.classList.toggle('wake-on',AI.wakeOn);
@@ -1476,13 +1532,14 @@ function aiUpdateCtxBar(){
  const nav=currentNavContext(),ac=nav.inProfile?{id:nav.clientId,name:nav.clientName}:AI.activeClient;
  const b=$('#aiCtxLbl',AI.el);if(b)b.innerHTML=ac?`Active client: <b>${esc(ac.name)}</b>${nav.inProfile?' <span class="pill acc">Open profile</span>':''}`:'Context: <b>Main Dashboard</b>';
  const mb=$('#aiMute',AI.el);if(mb){mb.innerHTML=AI.muted?I('mute'):I('vol');mb.title=AI.muted?'Unmute JARVIS voice':'Mute JARVIS voice'}
- const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Wake "Jarvis": ON':'Wake "Jarvis": OFF'}
- const pb=$('#jProfBtn',AI.el);if(pb){const has=Boolean(localStorage.getItem(JPROF_KEY));pb.textContent=has?'✓ Voice Enrolled':'Enroll My Voice'}
+ const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Voice Mode: ON':'Voice Mode: OFF'}
+ const sb=$('#jSensBtn',AI.el);if(sb){sb.textContent='Sens: '+(AI.sensitivity==='strict'?'Strict':'Normal')}
+ const db=$('#jDiagBtn',AI.el);if(db){db.classList.toggle('on',AI.showDiag)}
 }
 function aiRenderMsgs(){
  if(!AI.el)return;const box=$('#aiMsgs',AI.el);
  if(!AI.messages.length){
-  box.innerHTML=`<div class="ai-msg a"><b>JARVIS</b>\nYes, sir. What can I do for you? Speak or type in English, Urdu, or Roman Urdu — or enable <b>Wake "Jarvis"</b> above to activate me hands-free from anywhere in the CRM.<div class="ai-chips"><button type="button" data-aiq="Show me all my clients">All clients</button><button type="button" data-aiq="Generate today's daily report">Today's report</button><button type="button" data-aiq="Which client received the most views this month?">Top views this month</button><button type="button" data-aiq="Generate a weekly report for all clients">Weekly report</button></div></div>`;
+  box.innerHTML=`<div class="ai-msg a"><b>JARVIS</b>\nYes, Sir? Enable <b>Voice Mode</b> above to activate hands-free wake word ("Jarvis"), or tap the microphone / type below. Say <b>"Jarvis, stop listening"</b> or <b>"Jarvis, go to sleep"</b> anytime to pause.<div class="ai-chips"><button type="button" data-aiq="Show me all my clients">All clients</button><button type="button" data-aiq="Generate today's daily report">Today's report</button><button type="button" data-aiq="Which client received the most views this month?">Top views this month</button><button type="button" data-aiq="Generate a weekly report for all clients">Weekly report</button></div></div>`;
   return;
  }
  box.innerHTML=AI.messages.map((m,idx)=>{
@@ -1495,34 +1552,50 @@ function aiRenderMsgs(){
 }
 async function aiToken(){if(MODE!=='cloud'||!SB)return null;const{data}=await SB.auth.getSession();return data&&data.session&&data.session.access_token||null}
 function pickJarvisBrowserVoice(){
+ if(AI.cachedVoice)return AI.cachedVoice;
  if(!window.speechSynthesis)return null;
  const vs=window.speechSynthesis.getVoices()||[];
- return vs.find(v=>/google uk english male|microsoft george|daniel|arthur/i.test(v.name))
+ AI.cachedVoice=vs.find(v=>/google uk english male|microsoft george|daniel|arthur/i.test(v.name))
   ||vs.find(v=>/^en-GB/i.test(v.lang))
   ||vs.find(v=>/^en/i.test(v.lang))
   ||vs[0]||null;
+ return AI.cachedVoice;
 }
+/* Guaranteed-completion speech synthesis with watchdog (fixes the "Yes, Sir?" session termination bug) */
 function jSpeakBrowser(text,onDone){
- if(!window.speechSynthesis){onDone&&onDone();return}
+ let finished=false;
+ const done=reason=>{
+  if(finished)return;finished=true;
+  clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;
+  if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}
+  AI.diag.lastTts=reason||'done';
+  jLog('TTS complete ('+AI.diag.lastTts+')');
+  onDone&&onDone();
+ };
+ if(!window.speechSynthesis){done('unsupported');return}
  try{
-  window.speechSynthesis.cancel();
+  if(window.speechSynthesis.speaking||window.speechSynthesis.pending)window.speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);
   const v=pickJarvisBrowserVoice();if(v)u.voice=v;
-  u.lang=(v&&v.lang)||'en-GB';u.rate=1.0;u.pitch=0.92;
+  u.lang=(v&&v.lang)||'en-GB';u.rate=1.04;u.pitch=0.94;
   if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
   jSetState('speaking','JARVIS is speaking…',false);
-  u.onend=()=>{if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');onDone&&onDone()};
-  u.onerror=()=>{if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');onDone&&onDone()};
+  AI.diag.lastTts='speaking';
+  // Watchdog guarantees transition to COMMAND_LISTENING even if browser drops onend
+  const estMs=Math.max(1600,Math.min(18000,text.length*80+1400));
+  AI.speakWatchdog=setTimeout(()=>{try{window.speechSynthesis.cancel()}catch(e){}done('watchdog')},estMs);
+  u.onend=()=>done('ended');
+  u.onerror=e=>done('err:'+(e&&e.error||'unknown'));
   window.speechSynthesis.speak(u);
- }catch(e){jSetState('idle');onDone&&onDone()}
+ }catch(e){done('exception')}
 }
 async function aiSpeak(text,onDone){
  if(AI.muted||!text){onDone&&onDone();return}
- aiStopAudio();
- if(AI.wakeOn&&AI.wakeRec){AI.wakePaused=true;try{AI.wakeRec.stop()}catch(e){}}
- const finish=()=>{if(AI.wakeOn&&AI.wakePaused&&!AI.recording){AI.wakePaused=false;jStartWake(true)}onDone&&onDone()};
- // Use custom cloned voice endpoint if configured (Fish Audio); otherwise use instant British male browser voice
+ jStopRec(); // Never overlap mic capture with TTS playback
+ aiStopAudio(false);
  if(MODE==='cloud'&&CFG&&CFG.customVoiceReady){
+  let finished=false;
+  const done=()=>{if(finished)return;finished=true;clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}onDone&&onDone()};
   try{
    const tok=await aiToken();
    if(tok){
@@ -1530,20 +1603,46 @@ async function aiSpeak(text,onDone){
     if(r.ok&&r.status===200){
      const blob=await r.blob();const u=URL.createObjectURL(blob);const a=new Audio(u);AI.audio=a;
      if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
-     jSetState('speaking','JARVIS is speaking…',false);
-     a.onended=()=>{URL.revokeObjectURL(u);AI.audio=null;if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');finish()};
-     a.onerror=()=>{URL.revokeObjectURL(u);AI.audio=null;jSpeakBrowser(text,finish)};
+     jSetState('speaking','JARVIS is speaking…',false);AI.diag.lastTts='custom-mp3';
+     AI.speakWatchdog=setTimeout(()=>{try{a.pause()}catch(e){}URL.revokeObjectURL(u);AI.audio=null;done()},20000);
+     a.onended=()=>{URL.revokeObjectURL(u);AI.audio=null;done()};
+     a.onerror=()=>{URL.revokeObjectURL(u);AI.audio=null;jSpeakBrowser(text,done)};
      await a.play();return;
     }
    }
   }catch(e){}
  }
- jSpeakBrowser(text,finish);
+ jSpeakBrowser(text,onDone);
 }
-async function aiSend(text){
- text=String(text||'').trim();if(!text||AI.busy)return;
- AI.busy=true;AI.messages.push({role:'user',text});aiRenderMsgs();
- jSetState('processing','JARVIS is processing your request…',false);
+function jIsStopCommand(txt){
+ return /\b(jarvis[\s,]*)?(stop listening|go to sleep|sleep mode|turn off mic|mute yourself)\b/i.test(String(txt||'').trim());
+}
+function jMatchWake(txt){
+ const re=AI.sensitivity==='strict'?/\b(jarvis)\b([\s\S]*)$/i:/\b(jarvis|jarvish|jarves|jarvus)\b([\s\S]*)$/i;
+ const m=String(txt||'').match(re);
+ if(!m)return null;
+ return{trailing:String(m[2]||'').replace(/^[,.\s?!]+/,'').trim()};
+}
+async function aiSend(text,{fromVoice=false}={}){
+ text=String(text||'').trim();if(!text)return;
+ const now=Date.now();
+ if(text.toLowerCase()===AI.lastSentText&&now-AI.lastSentAt<1800)return;
+ AI.lastSentText=text.toLowerCase();AI.lastSentAt=now;
+
+ if(jIsStopCommand(text)){
+  AI.messages.push({role:'user',text},{role:'model',text:'Standing by, sir. Tap JARVIS whenever you need me.'});
+  aiRenderMsgs();
+  jStopWake(true);
+  aiSpeak('Standing by, sir.',()=>jSetState('idle'));
+  return;
+ }
+
+ if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}
+ jStopRec();
+ AI.reqAbort=new AbortController();
+ AI.messages.push({role:'user',text});aiRenderMsgs();
+ jSetState('processing','JARVIS is thinking…',false);
+ const t0=performance.now();
  try{
   if(MODE!=='cloud'){
    jSetState('error');
@@ -1553,135 +1652,203 @@ async function aiSend(text){
   const nav=currentNavContext();
   const activeClientId=nav.inProfile?nav.clientId:(AI.activeClient?AI.activeClient.id:'');
   const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
-  jSetState('executing','JARVIS is executing CRM operations…',false);
-  const r=await fetch('/api/ai-chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({message:text,history:AI.history.slice(-12),context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})});
+  const r=await fetch('/api/ai-chat',{
+   method:'POST',signal:AI.reqAbort.signal,
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},
+   body:JSON.stringify({message:text,history:AI.history.slice(-8),context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})
+  });
   let j={};try{j=await r.json()}catch(e){}
+  const ms=Math.round(performance.now()-t0);
+  AI.diag.lastApi=`${r.status} · ${(j.meta&&j.meta.model)||'?'} · ${ms}ms`;
+  jLog(`API ${AI.diag.lastApi}`);
   if(!r.ok)throw new Error(j.error||`JARVIS request failed (HTTP ${r.status})`);
   AI.history.push({role:'user',text},{role:'model',text:j.reply||''});
+  if(AI.history.length>16)AI.history=AI.history.slice(-16);
   if(j.activeClient&&j.activeClient.id)AI.activeClient=j.activeClient;
   AI.messages.push({role:'model',text:j.reply||'Done, sir.',savedRecords:j.savedRecords||[],report:j.report||null});
   aiRenderMsgs();aiUpdateCtxBar();
-  if(j.mutating){try{await loadCloud()}catch(e){}refresh()}
+  // Refresh CRM data asynchronously so voice confirmation is never delayed
+  if(j.mutating){loadCloud().then(()=>refresh()).catch(()=>{})}
   if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
-  jSetState('completed');
-  setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1400);
-  if(j.spokenReply)aiSpeak(j.spokenReply);
+  const afterReply=()=>{
+   if(fromVoice||AI.wakeOn){
+    // Stay in COMMAND_LISTENING for natural multi-turn follow-up (auto-falls back to WAKE_LISTENING after silence)
+    jStartEngine('command_listening');
+   }else{
+    jSetState('completed');setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1200);
+   }
+  };
+  if(j.spokenReply&&!AI.muted)aiSpeak(j.spokenReply,afterReply);
+  else afterReply();
  }catch(e){
+  if(e&&e.name==='AbortError')return;
+  jLog('API Error: '+(e&&e.message));
   jSetState('error');
   AI.messages.push({kind:'err',text:e.message||'JARVIS encountered an error.'});aiRenderMsgs();
- }finally{AI.busy=false}
+  // Never leave JARVIS permanently stuck after an API error
+  setTimeout(()=>{if(AI.state==='error'){if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle')}},2200);
+ }finally{AI.reqAbort=null}
 }
-function jListenCommand(){
- if(AI.busy)return;
+
+/* Single unified SpeechRecognition engine — eliminates duplicate sessions & cross-device lockups */
+function jStartEngine(mode){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){toast('Voice input is not supported in this browser. Please type your command.','bad');return}
- aiStopAudio();
- if(AI.wakeOn&&AI.wakeRec){AI.wakePaused=true;try{AI.wakeRec.stop()}catch(e){}}
- const micBtn=AI.el&&$('#aiMic',AI.el);
- try{
-  const rec=new SR();rec.lang='en-US';rec.interimResults=false;rec.maxAlternatives=1;
-  AI.recognition=rec;AI.recording=true;if(micBtn)micBtn.classList.add('rec');
-  jSetState('listening','Listening for your command, sir…',true);
-  rec.onresult=e=>{
-   const t=e.results&&e.results[0]&&e.results[0][0]?e.results[0][0].transcript:'';
-   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
-   if(t)aiSend(t);else jSetState('idle');
-  };
-  rec.onerror=e=>{
-   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
-   jSetState('error');
-   if(e.error!=='aborted'&&e.error!=='no-speech')toast('Microphone error: '+e.error,'bad');
-   if(AI.wakeOn&&AI.wakePaused){AI.wakePaused=false;jStartWake(true)}
-  };
-  rec.onend=()=>{
-   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
-   if(!AI.busy&&AI.state==='listening')jSetState('idle');
-   if(AI.wakeOn&&AI.wakePaused&&!AI.busy){AI.wakePaused=false;jStartWake(true)}
-  };
-  rec.start();
- }catch(e){AI.recording=false;if(micBtn)micBtn.classList.remove('rec');jSetState('error');toast('Could not start microphone.','bad')}
-}
-function aiToggleMic(){
- if(AI.recording){
-  AI.recording=false;
-  const micBtn=AI.el&&$('#aiMic',AI.el);if(micBtn)micBtn.classList.remove('rec');
-  if(AI.recognition){try{AI.recognition.stop()}catch(e){}AI.recognition=null}
-  jSetState('idle');return;
+ if(!SR){
+  AI.diag.lastRec='unsupported';jSetState('idle');
+  toast('Voice recognition is not supported in this browser. Please type your command.','bad');return;
  }
- jListenCommand();
-}
-/* ---- Local background wake-word detection ("Jarvis") — zero audio uploaded while idle ---- */
-function jStartWake(silent=false){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){if(!silent)toast('Continuous wake-word listening is not supported in this browser. Tap the JARVIS button instead.','bad');AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);aiUpdateCtxBar();return}
- if(AI.wakeRec){try{AI.wakeRec.stop()}catch(e){}AI.wakeRec=null}
+ if(document.hidden){jLog('Paused (tab hidden)');jStopRec();return}
+ jStopRec();
+ const isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'');
  try{
-  const rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-US';
-  AI.wakeRec=rec;AI.wakeOn=true;localStorage.setItem(JWAKE_KEY,'1');aiUpdateCtxBar();
+  const rec=new SR();
+  // On mobile (especially iOS Safari), continuous=true often stalls; single-utterance + safe restart is far more reliable
+  rec.continuous=!isMobile&&mode==='wake_listening';
+  rec.interimResults=true;
+  rec.maxAlternatives=1;
+  rec.lang='en-US';
+  AI.rec=rec;AI.recActive=true;AI.diag.mic='active';
+  jSetState(mode,mode==='command_listening'?'Listening for your command, sir…':'',mode==='command_listening');
+  jLog(`Rec start (${mode})`);
+
+  if(mode==='command_listening'){
+   // Silence watchdog: if user says nothing for 12s, return cleanly to wake_listening or idle
+   AI.silenceTimer=setTimeout(()=>{
+    if(AI.state==='command_listening'){
+     jLog('Command silence timeout');
+     if(AI.wakeOn)jStartEngine('wake_listening');else{jStopRec();jSetState('idle')}
+    }
+   },12000);
+  }
+
+  let handled=false;
+  rec.onstart=()=>{AI.errStreak=0;AI.diag.perm='granted';AI.diag.lastRec='running';jRenderDiag()};
   rec.onresult=e=>{
-   if(AI.busy||AI.recording||AI.wakePaused)return;
-   let transcript='';
-   for(let i=e.resultIndex;i<e.results.length;i++)transcript+=' '+e.results[i][0].transcript;
-   const m=transcript.match(/\b(jarvis|jarvish|jarves)\b([\s\S]*)$/i);
-   if(!m)return;
-   const trailing=String(m[2]||'').replace(/^[,.\s]+/,'').trim();
-   const isFinal=e.results[e.results.length-1]&&e.results[e.results.length-1].isFinal;
-   if(trailing&&!isFinal&&trailing.length<8)return;
-   AI.wakePaused=true;try{rec.stop()}catch(x){}
-   jSetState('wake','Wake word "Jarvis" detected',true);
-   if(!AI.open)openAI();
-   if(trailing&&trailing.length>=3){
-    aiSend(trailing);
-   }else{
-    AI.messages.push({role:'model',text:'Yes, sir. What can I do for you?'});aiRenderMsgs();
-    aiSpeak('Yes, sir. What can I do for you?',()=>{setTimeout(()=>jListenCommand(),120)});
+   if(handled||AI.rec!==rec)return;
+   let finalTxt='',interimTxt='';
+   for(let i=e.resultIndex;i<e.results.length;i++){
+    const t=e.results[i][0]&&e.results[i][0].transcript||'';
+    if(e.results[i].isFinal)finalTxt+=' '+t;else interimTxt+=' '+t;
    }
+   finalTxt=finalTxt.trim();interimTxt=interimTxt.trim();
+   const combined=(finalTxt||interimTxt).trim();
+   if(!combined)return;
+
+   if(mode==='wake_listening'){
+    const hit=jMatchWake(combined);
+    if(!hit)return;
+    const now=Date.now();
+    if(now-AI.lastWakeAt<2200)return; // Prevent duplicate wake triggers
+    // If user is still speaking a trailing command after "Jarvis", wait briefly for final result
+    if(hit.trailing&&!finalTxt&&hit.trailing.length<12)return;
+    handled=true;AI.lastWakeAt=now;AI.diag.wakeCount++;
+    jLog('Wake word detected');
+    jStopRec();
+    jSetState('wake_detected','Wake word "Jarvis" detected',true);
+    if(!AI.open)openAI();
+    if(hit.trailing&&hit.trailing.length>=3){
+     aiSend(hit.trailing,{fromVoice:true});
+    }else{
+     AI.messages.push({role:'model',text:'Yes, Sir?'});aiRenderMsgs();
+     aiSpeak('Yes, Sir?',()=>jStartEngine('command_listening'));
+    }
+    return;
+   }
+
+   // COMMAND_LISTENING mode
+   if(AI.el&&interimTxt)jSetState('command_listening','Hearing: '+interimTxt.slice(0,60),true);
+   if(!finalTxt)return;
+   // Ignore bare "Jarvis" repeat while already in command listening
+   const stripped=finalTxt.replace(/^\s*(jarvis|jarvish|jarves)[\s,?!.]*/i,'').trim();
+   if(!stripped){
+    AI.messages.push({role:'model',text:'Yes, Sir?'});aiRenderMsgs();
+    return;
+   }
+   handled=true;
+   jStopRec();
+   aiSend(stripped,{fromVoice:true});
   };
+
   rec.onerror=e=>{
-   if(e.error==='not-allowed'||e.error==='service-not-allowed'){
-    AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);AI.wakeRec=null;aiUpdateCtxBar();
-    if(!silent)toast('Microphone permission denied. Enable mic access to use "Jarvis" wake word.','bad');
+   if(AI.rec!==rec)return;
+   const code=e&&e.error||'unknown';
+   AI.diag.lastRec='err:'+code;
+   jLog('Rec error: '+code);
+   if(code==='not-allowed'||code==='service-not-allowed'){
+    AI.diag.perm='denied';AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);
+    jStopRec();jSetState('error');aiUpdateCtxBar();
+    toast('Microphone permission denied. Allow mic access in browser settings.','bad');
+    return;
    }
+   if(code!=='no-speech'&&code!=='aborted')AI.errStreak++;
   };
+
   rec.onend=()=>{
-   if(AI.wakeOn&&!AI.wakePaused&&!AI.recording&&SES&&SES.role==='admin'){
-    setTimeout(()=>{if(AI.wakeOn&&!AI.wakePaused&&!AI.recording)jStartWake(true)},450);
+   if(AI.rec!==rec)return;
+   AI.rec=null;AI.recActive=false;AI.diag.mic='off';
+   clearTimeout(AI.silenceTimer);AI.silenceTimer=0;
+   if(handled)return;
+   // Recover cleanly without infinite tight loops
+   if(AI.state==='wake_listening'||AI.state==='command_listening'){
+    if(AI.errStreak>=5){
+     jLog('Max rec errors reached — pausing');
+     AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);
+     jSetState('idle');aiUpdateCtxBar();
+     toast('Voice listener paused after repeated mic errors. Tap Voice Mode to resume.','bad');
+     return;
+    }
+    const delay=Math.min(2000,180*Math.pow(2,AI.errStreak));
+    AI.restartTimer=setTimeout(()=>{
+     if(AI.state===mode&&!document.hidden&&SES&&SES.role==='admin')jStartEngine(mode);
+    },delay);
    }
   };
+
   rec.start();
-  if(!silent)toast('JARVIS wake word active — say "Jarvis" anytime while this tab is open','ok');
- }catch(e){AI.wakeOn=false;aiUpdateCtxBar();if(!silent)toast('Could not start wake-word listener.','bad')}
+ }catch(e){
+  AI.rec=null;AI.recActive=false;AI.diag.mic='off';
+  jLog('Rec start failed: '+(e&&e.message));
+  jSetState('error');
+ }
+}
+async function jEnableVoiceMode(silent=false){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){if(!silent)toast('Voice recognition is not supported in this browser. Type commands below.','bad');return}
+ jSetState('requesting_permission','Requesting microphone permission…',false);
+ // Warm up mic permission cleanly and immediately release tracks (prevents resource leaks)
+ if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+  try{
+   const s=await navigator.mediaDevices.getUserMedia({audio:true});
+   s.getTracks().forEach(t=>t.stop());
+   AI.diag.perm='granted';
+  }catch(e){
+   AI.diag.perm='denied';jSetState('error');
+   if(!silent)toast('Microphone permission denied.','bad');return;
+  }
+ }
+ AI.wakeOn=true;AI.errStreak=0;localStorage.setItem(JWAKE_KEY,'1');
+ aiUpdateCtxBar();jStartEngine('wake_listening');
+ if(!silent)toast('JARVIS Voice Mode active — say "Jarvis" anytime while this tab is open','ok');
 }
 function jStopWake(silent=false){
- AI.wakeOn=false;AI.wakePaused=false;localStorage.removeItem(JWAKE_KEY);
- if(AI.wakeRec){try{AI.wakeRec.stop()}catch(e){}AI.wakeRec=null}
- aiUpdateCtxBar();if(!silent)toast('Wake-word listening turned off');
+ AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);
+ jStopRec();aiStopAudio(false);jSetState('idle');aiUpdateCtxBar();
+ if(!silent)toast('JARVIS Voice Mode turned off');
 }
-async function jEnrollVoice(){
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Microphone API unavailable for voice enrollment.','bad');return}
- try{
-  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-  const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const src=ac.createMediaStreamSource(stream),an=ac.createAnalyser();an.fftSize=1024;src.connect(an);
-  const buf=new Float32Array(an.frequencyBinCount);let sum=0,cnt=0;
-  toast('Speak "Jarvis, check my daily report" for 3 seconds…');
-  await new Promise(res=>{
-   const iv=setInterval(()=>{an.getFloatFrequencyData(buf);let peak=-200,pi=0;for(let i=4;i<80;i++)if(buf[i]>peak){peak=buf[i];pi=i}if(peak>-75){sum+=pi;cnt++}},100);
-   setTimeout(()=>{clearInterval(iv);res()},3000);
-  });
-  stream.getTracks().forEach(t=>t.stop());ac.close().catch(()=>{});
-  if(!cnt){toast('No voice detected during enrollment. Try again.','bad');return}
-  localStorage.setItem(JPROF_KEY,JSON.stringify({avgBin:+(sum/cnt).toFixed(2),enrolledAt:Date.now()}));
-  aiUpdateCtxBar();
-  toast('Voice profile saved locally (preference only — CRM auth still protects all actions).','ok');
- }catch(e){toast('Microphone permission is required to enroll your voice.','bad')}
+function aiToggleMic(){
+ if(AI.state==='speaking'){aiStopAudio(true);return}
+ if(AI.state==='command_listening'){
+  jStopRec();if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');return;
+ }
+ jStartEngine('command_listening');
 }
 function openAI(){
- if(AI.open&&AI.el){aiUpdateCtxBar();return}
+ if(AI.open&&AI.el){aiUpdateCtxBar();jRenderDiag();return}
  const ov=document.createElement('div');ov.className='ai-ov';
  ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
   <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
-  <div class="j-wakebar"><button type="button" id="jWakeBtn">Wake "Jarvis": OFF</button><button type="button" id="jProfBtn">Enroll My Voice</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="j-wakebar"><button type="button" id="jWakeBtn">Voice Mode: OFF</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="j-diag" id="jDiag" hidden></div>
   <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
   <div class="ai-msgs" id="aiMsgs"></div>
   <div class="ai-status" id="aiSt" hidden></div>
@@ -1689,26 +1856,37 @@ function openAI(){
  </div>`;
  document.body.appendChild(ov);AI.el=ov;AI.open=true;
  requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('in')));
- aiUpdateCtxBar();aiRenderMsgs();
- const close=()=>{if(!AI.open)return;AI.open=false;aiStopAudio();if(AI.recording)aiToggleMic();ov.classList.remove('in');ov.classList.add('out');setTimeout(()=>{ov.remove();AI.el=null},220)};
+ aiUpdateCtxBar();aiRenderMsgs();jRenderDiag();
+ const close=()=>{if(!AI.open)return;AI.open=false;ov.classList.remove('in');ov.classList.add('out');setTimeout(()=>{ov.remove();AI.el=null},220)};
  $('#aiX',ov).onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close()});
- $('#aiStop',ov).onclick=aiStopAudio;
- $('#aiMute',ov).onclick=()=>{AI.muted=!AI.muted;if(AI.muted)aiStopAudio();aiUpdateCtxBar()};
- $('#aiClr',ov).onclick=()=>{AI.history=[];AI.messages=[];AI.activeClient=null;aiStopAudio();jSetState('idle');aiUpdateCtxBar();aiRenderMsgs()};
+ $('#aiStop',ov).onclick=()=>aiStopAudio(true);
+ $('#aiMute',ov).onclick=()=>{AI.muted=!AI.muted;if(AI.muted)aiStopAudio(false);aiUpdateCtxBar()};
+ $('#aiClr',ov).onclick=()=>{if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}AI.history=[];AI.messages=[];AI.activeClient=null;aiStopAudio(false);if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');aiUpdateCtxBar();aiRenderMsgs()};
  $('#aiMic',ov).onclick=aiToggleMic;
- $('#jWakeBtn',ov).onclick=()=>{if(AI.wakeOn)jStopWake();else jStartWake()};
- $('#jProfBtn',ov).onclick=jEnrollVoice;
- $('#aiForm',ov).onsubmit=e=>{e.preventDefault();const inp=$('#aiIn',ov),v=inp.value.trim();if(!v)return;inp.value='';aiSend(v)};
+ $('#jWakeBtn',ov).onclick=()=>{if(AI.wakeOn)jStopWake();else jEnableVoiceMode()};
+ $('#jSensBtn',ov).onclick=()=>{AI.sensitivity=AI.sensitivity==='strict'?'normal':'strict';localStorage.setItem(JSENS_KEY,AI.sensitivity);aiUpdateCtxBar();jRenderDiag()};
+ $('#jDiagBtn',ov).onclick=()=>{AI.showDiag=!AI.showDiag;aiUpdateCtxBar();jRenderDiag()};
+ $('#aiForm',ov).onsubmit=e=>{e.preventDefault();const inp=$('#aiIn',ov),v=inp.value.trim();if(!v)return;inp.value='';aiSend(v,{fromVoice:false})};
  $('#aiMsgs',ov).addEventListener('click',e=>{
-  const q=e.target.closest('[data-aiq]');if(q){aiSend(q.dataset.aiq);return}
+  const q=e.target.closest('[data-aiq]');if(q){aiSend(q.dataset.aiq,{fromVoice:false});return}
   const rb=e.target.closest('[data-airep]');if(rb){const m=AI.messages[+rb.dataset.airep];const ur=m&&m.report&&m.report.ui_report;if(!ur)return;
    if(ur.period==='monthly'&&ur.client_id){Object.assign(UI.rep,{type:'cmr',client:ur.client_id,platform:'',period:'monthly',month:ur.month||ym(today())})}
    else{Object.assign(UI.rep,{type:ur.client_id?(ur.period==='daily'?'daily':ur.period==='weekly'?'weekly':'individual'):'all',client:ur.client_id||'',platform:'',period:ur.period||'daily',date:ur.date||today(),month:ur.month||ym(today()),from:ur.from||today(),to:ur.to||today()})}
    UI.lastRep=buildReport(cfgFromUI());close();location.hash='#reports'}
  });
- setTimeout(()=>{const i=$('#aiIn',ov);i&&i.focus()},120);
+ setTimeout(()=>{const i=$('#aiIn',ov);i&&i.focus()},100);
 }
-if(window.speechSynthesis&&window.speechSynthesis.onvoiceschanged!==undefined){window.speechSynthesis.onvoiceschanged=()=>pickJarvisBrowserVoice()}
+if(window.speechSynthesis&&window.speechSynthesis.onvoiceschanged!==undefined){window.speechSynthesis.onvoiceschanged=()=>{AI.cachedVoice=null;pickJarvisBrowserVoice()}}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(AI.recActive){jLog('Tab hidden — pausing mic');jStopRec()}}
+ else if(AI.wakeOn&&SES&&SES.role==='admin'&&AI.state!=='speaking'&&AI.state!=='processing'){jLog('Tab visible — resuming wake');jStartEngine('wake_listening')}
+});
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
+ navigator.mediaDevices.addEventListener('devicechange',()=>{
+  jLog('Audio device changed');
+  if(AI.recActive&&(AI.state==='wake_listening'||AI.state==='command_listening')){const m=AI.state;jStartEngine(m)}
+ });
+}
 
 const ACT={
  addAct:d=>{const nav=currentNavContext();const cid=d.client||(nav.inProfile?nav.clientId:'');const plat=d.platform||(nav.inProfile?nav.platform:'');mActivity(null,{client:cid,platform:plat,fromProfile:Boolean(cid)})},editAct:d=>mActivity(S.acts.find(a=>a.id===d.id)),delAct:d=>delAct(d.id),
@@ -1751,7 +1929,7 @@ document.addEventListener('submit',e=>{if(e.target.id!=='rf')return;e.preventDef
 /* ================= boot ================= */
 function boot(){
  if(!SES){showLogin();return}
- if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;render();if(localStorage.getItem(JWAKE_KEY)==='1')setTimeout(()=>jStartWake(true),900);setTimeout(()=>lib('jspdf').catch(()=>{}),3000)}
+ if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;render();if(localStorage.getItem(JWAKE_KEY)==='1')setTimeout(()=>jEnableVoiceMode(true),600);setTimeout(()=>lib('jspdf').catch(()=>{}),3000)}
  else render();
 }
 async function start(){

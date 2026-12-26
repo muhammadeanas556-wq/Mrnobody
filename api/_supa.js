@@ -6,7 +6,7 @@
 //   URL            NEXT_PUBLIC_SUPABASE_URL              or SUPABASE_URL
 //   public key     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  or SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY
 //   secret key     SUPABASE_SECRET_KEY                   or SUPABASE_SERVICE_ROLE_KEY   (server only, never NEXT_PUBLIC_)
-//   AI             GEMINI_API_KEY, GEMINI_MODEL (optional, default gemini-2.5-flash)
+//   AI             GEMINI_API_KEY, GEMINI_MODEL (optional, default gemini-3.8-flash)
 //   Custom Voice   FISH_AUDIO_API_KEY, FISH_AUDIO_VOICE_ID (optional; falls back to browser voice if unset)
 
 const enc = encodeURIComponent;
@@ -41,7 +41,9 @@ function env() {
 
 function aiEnv() {
   const geminiKey = pick('GEMINI_API_KEY');
-  const geminiModel = pick('GEMINI_MODEL') || 'gemini-2.5-flash';
+  const rawModel = pick('GEMINI_MODEL');
+  // Automatically guard against retired 2.0/2.5 model env values; default to gemini-3.8-flash.
+  const geminiModel = (!rawModel || /^gemini-2\.(0|5)-flash/i.test(rawModel)) ? 'gemini-3.8-flash' : rawModel;
   const fishKey = pick('FISH_AUDIO_API_KEY');
   const fishVoiceId = pick('FISH_AUDIO_VOICE_ID');
   return {
