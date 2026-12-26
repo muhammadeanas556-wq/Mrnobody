@@ -893,10 +893,117 @@ async function get_recent_activity_logs(args, ctx) {
   return { count: (r.data || []).length, logs: r.data || [] };
 }
 
+async function get_social_follower_count(args, ctx) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found in the CRM.');
+  const c = res.client;
+  const [folR, accR] = await Promise.all([
+    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&followers_total=not.is.null&select=platform,period_to,followers_total,new_followers&order=period_to.desc&limit=30`, ctx.token),
+    userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=platform,handle,page_name,url,active`, ctx.token),
+  ]);
+  if (!folR.ok) throw fail('Could not read follower metrics: ' + errMsg(folR));
+  const byPlatform = {};
+  for (const row of (Array.isArray(folR.data) ? folR.data : [])) {
+    if (!(row.platform in byPlatform)) {
+      byPlatform[row.platform] = { followers_total: Number(row.followers_total), last_updated: row.period_to };
+    }
+  }
+  const total = Object.values(byPlatform).reduce((s, x) => s + x.followers_total, 0);
+  return {
+    client: { id: c.id, name: c.name, platforms: c.platforms },
+    social_accounts: accR.ok && Array.isArray(accR.data) ? accR.data : [],
+    followers_by_platform: byPlatform,
+    total_followers: Object.keys(byPlatform).length ? total : null,
+    has_recorded_followers: Object.keys(byPlatform).length > 0,
+  };
+}
+
+async function get_social_account_stats(args, ctx) {
+  const fol = await get_social_follower_count(args, ctx);
+  if (fol.ambiguous) return fol;
+  const prof = await get_client_profile({ client_id: fol.client.id }, ctx);
+  return {
+    ...fol,
+    current_month: prof.current_month,
+    content_this_month: prof.content_this_month,
+    performance_this_month: prof.performance_this_month,
+  };
+}
+
+async function create_daily_activity(args, ctx) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found. Please specify which client to add the daily activity for.');
+  const c = res.client;
+  const today = pktToday();
+  const date = args.date || today;
+  if (!isValidDate(date)) throw fail(`Invalid date "${date}". Use YYYY-MM-DD.`);
+  if (date > today) throw fail(`Date ${date} cannot be in the future.`);
+
+  const rawType = String(args.type || 'image').toLowerCase().trim();
+  const typeAlias = { post: 'image', posts: 'image', image: 'image', carousel: 'carousel', reel: 'reel', reels: 'reel', short: 'short', shorts: 'short', video: 'long', videos: 'long', long: 'long', story: 'story', stories: 'story', live: 'live', other: 'other' };
+  const type = typeAlias[rawType] || rawType;
+  if (!CONTENT_TYPES.includes(type)) throw fail(`Unsupported content type "${rawType}".`);
+
+  const qty = Number(args.qty ?? 1);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw fail('Quantity must be a whole number from 1 to 999.');
+
+  const platform = pickPlatform(c, args.platform);
+  const now = Date.now();
+  const id = uid('a');
+  const row = {
+    id,
+    group_id: uid('g'),
+    client_id: c.id,
+    platform,
+    date,
+    type,
+    qty,
+    description: args.description ? String(args.description).trim().slice(0, 500) : '',
+    url: args.url && /^https?:\/\//i.test(String(args.url).trim()) ? String(args.url).trim().slice(0, 500) : '',
+    has_proof: false,
+    created_at: now,
+    created_by: ctx.user.name || 'Admin (JARVIS)',
+  };
+
+  const ins = await userRest('POST', '/daily_activities', ctx.token, row);
+  if (!ins.ok) throw fail('Failed to save daily activity: ' + errMsg(ins));
+
+  // Explicit database verification read: confirm the saved record actually exists in Supabase
+  const check = await userRest('GET', `/daily_activities?id=eq.${enc(id)}&select=id,client_id,platform,date,type,qty`, ctx.token);
+  const verifiedRow = check.ok && Array.isArray(check.data) ? check.data[0] : null;
+  if (!verifiedRow) throw fail('Insert completed but verification read could not confirm the row in daily_activities.');
+
+  await logActivity(ctx.token, ctx.user.name, 'Added', 'Daily activity (JARVIS)', c.id, platform, `${qty} × ${type} on ${date}`);
+  return {
+    saved: true,
+    verified: true,
+    record_id: verifiedRow.id,
+    client: { id: c.id, name: c.name },
+    date: verifiedRow.date,
+    platform: verifiedRow.platform,
+    saved_data: { content: { [type]: qty }, platforms: [platform] },
+  };
+}
+
+async function get_daily_activities(args, ctx) {
+  return get_daily_report(args, ctx);
+}
+
+async function search_customers(args, ctx) {
+  return get_client_by_name({ name: args.query || args.name || '' }, ctx);
+}
+
 const TOOL_HANDLERS = {
   get_clients,
   get_client_by_name,
+  search_customers,
   get_client_profile,
+  get_social_follower_count,
+  get_social_account_stats,
+  create_daily_activity,
+  get_daily_activities,
   get_daily_report,
   get_follower_history,
   create_daily_report,
@@ -1188,6 +1295,45 @@ const TOOL_DECLARATIONS = [
       properties: {
         limit: { type: 'INTEGER' },
       },
+    },
+  },
+  {
+    name: 'get_social_follower_count',
+    description: 'Retrieve recorded follower counts per platform and last-updated dates for a client.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'get_social_account_stats',
+    description: 'Retrieve social accounts, follower snapshots, and current month stats for a client.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'create_daily_activity',
+    description: 'Create and verify a daily activity record (post, reel, story, video, etc.) for a client in Supabase.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        type: { type: 'STRING', description: 'image (post), carousel, reel, short, long (video), story, live, other.' },
+        qty: { type: 'INTEGER' },
+        platform: { type: 'STRING' },
+        date: { type: 'STRING', description: 'YYYY-MM-DD (defaults to today PKT).' },
+        description: { type: 'STRING' },
+      },
+      required: ['type'],
     },
   },
 ];

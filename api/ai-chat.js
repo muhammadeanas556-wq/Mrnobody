@@ -194,6 +194,80 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
   throw lastErr || Object.assign(new Error('AI request exceeded the 25-second server deadline.'), { status: 504, isUpstream: true });
 }
 
+// Helper: match any real Supabase client mentioned anywhere inside a natural-language sentence
+// (handles "Mentors Global Institution" -> "Mentors Global Institute", possessives "'s", etc.)
+async function findClientInSentence(message, ctx) {
+  const res = await executeTool('get_clients', {}, ctx);
+  const clients = (res && res.clients) || [];
+  if (!clients.length) return { client: null, ambiguous: false, matches: [] };
+  const hay = String(message || '').toLowerCase().replace(/['’]s\b/g, ' ').replace(/[^a-z0-9\s]/g, ' ');
+  const stop = new Set(['the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'account', 'client', 'daily', 'activity', 'report', 'today', 'post', 'reel', 'followers', 'subscribers', 'check', 'how', 'many', 'add', 'save', 'one', 'two', 'three', 'published', 'jarvis', 'has', 'have', 'does']);
+
+  const scored = [];
+  for (const c of clients) {
+    const fullName = c.name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+    if (fullName && hay.includes(fullName)) {
+      scored.push({ c, score: 100 + fullName.length });
+      continue;
+    }
+    const tokens = (c.name + ' ' + (c.company || ''))
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3 && !stop.has(w));
+    const uniqueTokens = [...new Set(tokens)];
+    let score = 0;
+    let hits = 0;
+    for (const t of uniqueTokens) {
+      if (hay.includes(t)) { score += 3; hits++; }
+      else if (t.length >= 5 && hay.includes(t.slice(0, 5))) { score += 2; hits++; }
+    }
+    if (hits > 0) scored.push({ c, score, hits });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  if (!scored.length) {
+    if (ctx.activeClientId) {
+      const active = clients.find(c => c.id === ctx.activeClientId);
+      if (active) return { client: active, ambiguous: false, matches: [active] };
+    }
+    return { client: null, ambiguous: false, matches: [] };
+  }
+  if (scored.length === 1 || scored[0].score > scored[1].score) {
+    return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+  }
+  const topScore = scored[0].score;
+  const tied = scored.filter(x => x.score === topScore).map(x => x.c);
+  return { client: null, ambiguous: true, matches: tied };
+}
+
+function parseQtyWord(text) {
+  const m = String(text || '').match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an)\s+(?:new\s+)?(reel|reels|post|posts|image\s+post|carousel|carousels|story|stories|short|shorts|video|videos|live|lives)\b/i);
+  if (!m) return null;
+  const map = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const qty = map[m[1].toLowerCase()] || Number(m[1]);
+  const rawType = m[2].toLowerCase();
+  const type = rawType.startsWith('reel') ? 'reel'
+    : rawType.startsWith('story') || rawType.startsWith('stories') ? 'story'
+    : rawType.startsWith('carousel') ? 'carousel'
+    : rawType.startsWith('short') ? 'short'
+    : rawType.startsWith('video') ? 'long'
+    : rawType.startsWith('live') ? 'live'
+    : 'image';
+  const label = rawType.startsWith('reel') ? (qty === 1 ? 'reel' : 'reels')
+    : rawType.startsWith('story') || rawType.startsWith('stories') ? (qty === 1 ? 'story' : 'stories')
+    : rawType.startsWith('short') ? (qty === 1 ? 'short' : 'shorts')
+    : rawType.startsWith('video') ? (qty === 1 ? 'video' : 'videos')
+    : (qty === 1 ? 'post' : 'posts');
+  return { qty, type, label };
+}
+
+function detectPlatformInSentence(q) {
+  const m = q.match(/\b(instagram|insta|facebook|fb|tiktok|youtube|yt|linkedin|twitter)\b/i);
+  if (!m) return undefined;
+  const map = { insta: 'instagram', fb: 'facebook', yt: 'youtube', twitter: 'x' };
+  return map[m[1].toLowerCase()] || m[1].toLowerCase();
+}
+
 // =====================================================================
 // PATH A — Direct Fast CRM Intelligence & Direct Execution (Zero Gemini calls, works even during 503/504 outages)
 // =====================================================================
@@ -208,81 +282,144 @@ async function tryFastCrmPath(message, ctx) {
     };
   }
 
-  // 0.5) Direct follower / subscriber count lookup (ZERO Gemini calls — <100ms!)
-  // Handles: "How many followers does Mentors Global Institution have?", "Mentors Global followers", "total subscribers of X"
-  const folMatch = q.match(/(?:how many\s+(?:total\s+)?(?:followers?|subscribers?)\s+(?:does|do|has|have)\s+(.+?)(?:\s+have)?$)|(?:(?:total\s+)?(?:followers?|subscribers?)\s+(?:of|for)\s+(.+?)$)|(?:^(.+?)\s+(?:total\s+)?(?:followers?|subscribers?)(?:\s+count)?$)/i);
-  if (folMatch && !/\b(gain|gained|new|today|this week|this month|yesterday|last)\b/i.test(q)) {
-    const rawName = (folMatch[1] || folMatch[2] || folMatch[3] || '').replace(/^(jarvis[\s,]*|tell me (the )?|what is (the )?|check (the )?|show (me )?(the )?)/i, '').replace(/['’]s$/i, '').trim();
-    const useActive = !rawName || /^(this client|this profile|they|it)$/i.test(rawName);
-    const prof = await executeTool('get_client_profile', useActive ? { client_id: ctx.activeClientId } : { client_name: rawName }, ctx);
-    if (prof.ambiguous) {
+  // 1) Direct daily activity creation (natural phrasing anywhere in the sentence!)
+  // Matches: "I published a post today. Add one post to Mentors Global Institution's daily activity."
+  //          "Save 1 reel for Mentors", "Add 2 posts for Karachi Bites", etc.
+  const isAddActivityIntent = /\b(add|save|record|log|publish|published|posted|create)\b/i.test(q) && /\b(post|posts|reel|reels|story|stories|short|shorts|video|videos|carousel|live|daily\s+activity)\b/i.test(q);
+  if (isAddActivityIntent && !/\b(how many|show|list|check|generate|report|delete|remove)\b/i.test(q)) {
+    const parsed = parseQtyWord(message);
+    if (parsed) {
+      const matched = await findClientInSentence(message, ctx);
+      if (matched.ambiguous) {
+        return {
+          reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which client should I add this daily activity to?`,
+          toolCalls: [{ name: 'get_clients', ok: true }],
+        };
+      }
+      if (!matched.client) {
+        return {
+          reply: `Which client should I record ${parsed.qty} ${parsed.label} for, Sir?`,
+          toolCalls: [{ name: 'get_clients', ok: true }],
+        };
+      }
+      const platform = detectPlatformInSentence(q);
+      const res = await executeTool('create_daily_activity', {
+        client_id: matched.client.id,
+        type: parsed.type,
+        qty: parsed.qty,
+        ...(platform ? { platform } : {}),
+      }, ctx);
+      const taskId = crypto.randomUUID();
       return {
-        reply: `Sir, multiple clients match "${rawName}": ${prof.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
-        toolCalls: [{ name: 'get_client_profile', ok: true }],
+        reply: `Done, Sir. I have added ${parsed.qty} ${parsed.label} to ${res.client.name}'s daily activity on ${res.platform} (${res.date}) and verified the saved record in Supabase.`,
+        toolCalls: [{ name: 'create_daily_activity', ok: true }],
+        savedRecords: [res],
+        activeClient: res.client,
+        mutating: true,
+        task: {
+          taskId,
+          recordId: res.record_id,
+          description: `Add ${parsed.qty} ${parsed.label} to ${res.client.name} (${res.platform})`,
+          status: 'COMPLETED',
+          verifiedInDb: Boolean(res.verified),
+          recordsAffected: 1,
+          completedAt: new Date().toISOString(),
+        },
+        notification: { title: 'Daily activity saved & verified, Sir.', kind: 'ok' },
       };
     }
-    const entries = Object.entries(prof.latest_followers_by_platform || {});
+  }
+
+  // 2) Direct follower / subscriber count lookup (natural phrasing anywhere in the sentence!)
+  // Matches: "Go and check how many followers Mentors Global Institution has."
+  //          "How many followers does Mentors Global Institution have?", "Mentors Global followers"
+  const isFollowerQuery = /\b(followers?|subscribers?)\b/i.test(q) && !/\b(add|save|update|record|set|previously|now\s+(they\s+)?have|gain|gained)\b/i.test(q);
+  if (isFollowerQuery) {
+    const matched = await findClientInSentence(message, ctx);
+    if (matched.ambiguous) {
+      return {
+        reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
+    if (!matched.client) {
+      return {
+        reply: 'Which client would you like me to check the follower count for, Sir?',
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
+    const fol = await executeTool('get_social_follower_count', { client_id: matched.client.id }, ctx);
+    const entries = Object.entries(fol.followers_by_platform || {});
     if (!entries.length) {
       return {
-        reply: `Sir, ${prof.client.name} does not have any recorded follower count in the CRM yet (platforms: ${prof.client.platforms.join(', ') || 'none'}). Live Facebook/Instagram Graph API sync is not connected, so counts come from recorded Performance / Daily Report entries.`,
-        toolCalls: [{ name: 'get_client_profile', ok: true }],
-        activeClient: { id: prof.client.id, name: prof.client.name },
+        reply: `Sir, ${fol.client.name} currently has no follower count recorded in Supabase (platforms: ${fol.client.platforms.join(', ') || 'none'}). Live Meta/Instagram API sync is not connected, so follower totals come from your recorded Performance or Daily Report entries.`,
+        toolCalls: [{ name: 'get_social_follower_count', ok: true }],
+        activeClient: { id: fol.client.id, name: fol.client.name },
       };
     }
-    const total = entries.reduce((s, [, v]) => s + Number(v.followers_total || 0), 0);
-    const breakdown = entries.map(([p, v]) => `${p}: ${Number(v.followers_total).toLocaleString('en-US')} (as of ${v.as_of})`).join(', ');
+    const breakdown = entries.map(([p, v]) => `${p}: ${v.followers_total.toLocaleString('en-US')} (as of ${v.last_updated})`).join(', ');
     const reply = entries.length > 1
-      ? `${prof.client.name} has ${total.toLocaleString('en-US')} total recorded followers across ${entries.length} platforms, Sir — ${breakdown}.`
-      : `${prof.client.name} has ${total.toLocaleString('en-US')} recorded followers on ${entries[0][0]} (last updated ${entries[0][1].as_of}), Sir.`;
+      ? `${fol.client.name} has ${fol.total_followers.toLocaleString('en-US')} total recorded followers across ${entries.length} platforms, Sir — ${breakdown}.`
+      : `${fol.client.name} has ${fol.total_followers.toLocaleString('en-US')} recorded followers on ${entries[0][0]} (last updated ${entries[0][1].last_updated}), Sir.`;
     return {
       reply,
-      toolCalls: [{ name: 'get_client_profile', ok: true }],
-      activeClient: { id: prof.client.id, name: prof.client.name },
+      toolCalls: [{ name: 'get_social_follower_count', ok: true }],
+      activeClient: { id: fol.client.id, name: fol.client.name },
+      task: {
+        taskId: crypto.randomUUID(),
+        description: `Check followers for ${fol.client.name}`,
+        status: 'COMPLETED',
+        recordsAffected: entries.length,
+        completedAt: new Date().toISOString(),
+      },
     };
   }
 
-  // 0.6) Direct client navigation: "open <client> profile" / "open <client>"
+  // 3) Direct client navigation: "open <client> profile" / "open <client>"
   const navMatch = q.match(/^(?:jarvis[\s,]*)?open\s+(.+?)(?:'s)?(?:\s+profile)?$/i);
   if (navMatch && !/\b(report|daily|task|dashboard|settings)\b/i.test(navMatch[1])) {
-    const navRes = await executeTool('navigate_to_client', { client_name: navMatch[1].trim() }, ctx);
-    if (navRes.ambiguous) {
+    const matched = await findClientInSentence(navMatch[1], ctx);
+    if (matched.ambiguous) {
       return {
-        reply: `Sir, multiple clients match "${navMatch[1].trim()}": ${navRes.matches.map(m => m.name).join(', ')}. Which one should I open?`,
-        toolCalls: [{ name: 'navigate_to_client', ok: true }],
+        reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which one should I open?`,
+        toolCalls: [{ name: 'get_clients', ok: true }],
       };
     }
-    return {
-      reply: `Certainly, Sir. Opening ${navRes.client.name}'s profile.`,
-      toolCalls: [{ name: 'navigate_to_client', ok: true }],
-      uiActions: navRes.ui_action ? [navRes.ui_action] : [],
-      activeClient: navRes.client,
-    };
+    if (matched.client) {
+      const navRes = await executeTool('navigate_to_client', { client_id: matched.client.id }, ctx);
+      return {
+        reply: `Certainly, Sir. Opening ${navRes.client.name}'s profile.`,
+        toolCalls: [{ name: 'navigate_to_client', ok: true }],
+        uiActions: navRes.ui_action ? [navRes.ui_action] : [],
+        activeClient: navRes.client,
+      };
+    }
   }
 
-  // 0.7) Direct customer/client search: "find client <name>" / "search for <name>"
+  // 4) Direct customer/client search: "find client <name>" / "search for <name>"
   const findMatch = q.match(/^(?:jarvis[\s,]*)?(?:find|search(?:\s+for)?)\s+(?:client|customer)?\s*(.+)$/i);
   if (findMatch && findMatch[1].trim().length >= 2) {
-    const found = await executeTool('get_client_by_name', { name: findMatch[1].trim() }, ctx);
+    const found = await executeTool('search_customers', { query: findMatch[1].trim() }, ctx);
     if (found.found) {
       return {
         reply: `Found ${found.client.name}, Sir. Platforms: ${found.client.platforms.join(', ') || 'none'}.`,
-        toolCalls: [{ name: 'get_client_by_name', ok: true }],
+        toolCalls: [{ name: 'search_customers', ok: true }],
         activeClient: found.client,
       };
     }
     if (found.ambiguous) {
       return {
         reply: `Multiple clients match "${findMatch[1].trim()}", Sir: ${found.matches.map(m => m.name).join(', ')}.`,
-        toolCalls: [{ name: 'get_client_by_name', ok: true }],
+        toolCalls: [{ name: 'search_customers', ok: true }],
       };
     }
     return {
       reply: `No client matching "${findMatch[1].trim()}" was found in your CRM, Sir.`,
-      toolCalls: [{ name: 'get_client_by_name', ok: true }],
+      toolCalls: [{ name: 'search_customers', ok: true }],
     };
   }
 
-  // 0.8) Direct honest response for non-configured e-commerce modules (orders / Gmail extraction / OCR / tracking)
+  // 5) Direct honest response for non-configured e-commerce modules (orders / Gmail extraction / OCR / tracking)
   if (/\b(orders?|gmail\s+order|order\s+extraction|tracking\s+follow|awaiting\s+confirmation|pending\s+confirmation)\b/i.test(q)) {
     const h = await executeTool('get_crm_health', {}, ctx);
     return {
@@ -291,7 +428,7 @@ async function tryFastCrmPath(message, ctx) {
     };
   }
 
-  // 1) Direct task creation: "create task <title>" or "add task <title>"
+  // 6) Direct task creation: "create task <title>" or "add task <title>"
   const taskMatch = message.trim().match(/^(?:jarvis[\s,]*)?(?:create|add)\s+(?:a\s+)?task\s+(?:to\s+)?(.{2,180})$/i);
   if (taskMatch) {
     const title = taskMatch[1].trim();
@@ -303,32 +440,6 @@ async function tryFastCrmPath(message, ctx) {
       mutating: true,
       task: { taskId, description: `Create task: ${title}`, status: 'COMPLETED', recordsAffected: 1, completedAt: new Date().toISOString() },
       notification: { title: 'Task created, Sir.', kind: 'ok' },
-    };
-  }
-
-  // 2) Direct daily report reel/post save: "save 1 reel for <client>" / "record 2 posts for <client>"
-  const saveMatch = message.trim().match(/^(?:jarvis[\s,]*)?(?:save|record|add)\s+(\d+|one|two|three|four|five)\s+(reel|reels|post|posts|story|stories)\s+(?:for\s+)?(.+?)(?:\s+today)?[.!?]*$/i);
-  if (saveMatch) {
-    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-    const qty = wordMap[saveMatch[1].toLowerCase()] || Number(saveMatch[1]);
-    const kind = saveMatch[2].toLowerCase();
-    const clientName = saveMatch[3].trim();
-    const arg = kind.startsWith('reel') ? { reels: qty } : kind.startsWith('story') || kind.startsWith('stories') ? { stories: qty } : { posts: qty };
-    const res = await executeTool('create_daily_report', { client_name: clientName, ...arg }, ctx);
-    if (res.ambiguous) {
-      return {
-        reply: `Sir, multiple clients match "${clientName}": ${res.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
-        toolCalls: [{ name: 'create_daily_report', ok: true }],
-      };
-    }
-    const taskId = crypto.randomUUID();
-    return {
-      reply: `Done, Sir. I have saved ${qty} ${kind} for ${res.client.name} in today's daily report.`,
-      toolCalls: [{ name: 'create_daily_report', ok: true }],
-      savedRecords: [res],
-      mutating: true,
-      task: { taskId, description: `Save ${qty} ${kind} for ${res.client.name}`, status: 'COMPLETED', recordsAffected: 1, completedAt: new Date().toISOString() },
-      notification: { title: 'Daily report saved, Sir.', kind: 'ok' },
     };
   }
 
