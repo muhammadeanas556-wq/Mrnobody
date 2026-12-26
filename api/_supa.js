@@ -42,13 +42,15 @@ function env() {
 function aiEnv() {
   const geminiKey = pick('GEMINI_API_KEY');
   const rawModel = pick('GEMINI_MODEL');
-  // Automatically guard against retired 2.0/2.5 model env values; default to gemini-3.8-flash.
+  const rawFallback = pick('GEMINI_FALLBACK_MODEL');
   const geminiModel = (!rawModel || /^gemini-2\.(0|5)-flash/i.test(rawModel)) ? 'gemini-3.8-flash' : rawModel;
+  const geminiFallbackModel = (!rawFallback || /^gemini-2\.(0|5)-flash/i.test(rawFallback)) ? 'gemini-3.5-flash-lite' : rawFallback;
   const fishKey = pick('FISH_AUDIO_API_KEY');
   const fishVoiceId = pick('FISH_AUDIO_VOICE_ID');
   return {
     geminiKey,
     geminiModel,
+    geminiFallbackModel,
     geminiIsVertexExpress: geminiKey.startsWith('AQ.'),
     fishKey,
     fishVoiceId,

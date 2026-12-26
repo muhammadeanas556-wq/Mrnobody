@@ -771,6 +771,117 @@ async function retrieve_dashboard_summary(args, ctx) {
   };
 }
 
+async function get_crm_health(args, ctx) {
+  const t0 = Date.now();
+  const [clientsR, actsR, metsR, tasksR, loginsR, aiLogsR] = await Promise.all([
+    userRest('GET', '/clients?select=id', ctx.token),
+    userRest('GET', `/daily_activities?date=eq.${pktToday()}&select=id`, ctx.token),
+    userRest('GET', `/performance_metrics?period_to=gte.${addDays(pktToday(), -7)}&select=id`, ctx.token),
+    userRest('GET', '/tasks?status=in.(open,in_progress)&select=id,title,due_date,priority,status', ctx.token),
+    userRest('GET', '/client_logins?select=id,active', ctx.token),
+    userRest('GET', '/ai_action_logs?status=eq.error&select=id,action,error_text,created_at&order=created_at.desc&limit=5', ctx.token),
+  ]);
+  const dbLatencyMs = Date.now() - t0;
+  const dbOk = Boolean(clientsR.ok);
+  const clientsCount = clientsR.ok && Array.isArray(clientsR.data) ? clientsR.data.length : null;
+  const todayActs = actsR.ok && Array.isArray(actsR.data) ? actsR.data.length : 0;
+  const weekMets = metsR.ok && Array.isArray(metsR.data) ? metsR.data.length : 0;
+  const pendingTasks = tasksR.ok && Array.isArray(tasksR.data) ? tasksR.data : [];
+  const activeLogins = loginsR.ok && Array.isArray(loginsR.data) ? loginsR.data.filter(l => l.active).length : 0;
+  const recentErrors = aiLogsR.ok && Array.isArray(aiLogsR.data) ? aiLogsR.data : [];
+  return {
+    checked_at_pkt: pktToday(),
+    backend_status: 'healthy',
+    database_status: dbOk ? 'connected' : 'error',
+    database_latency_ms: dbLatencyMs,
+    clients_total: clientsCount,
+    today_daily_activities: todayActs,
+    last_7_days_metric_records: weekMets,
+    active_client_logins: activeLogins,
+    pending_tasks_count: pendingTasks.length,
+    recent_failed_ai_operations: recentErrors.length,
+    recent_errors: recentErrors.map(e => ({ action: e.action, error: e.error_text, at: e.created_at })),
+    not_configured_modules: ['ecommerce_orders', 'gmail_extraction', 'ocr', 'whatsapp'],
+  };
+}
+
+async function get_tasks(args, ctx) {
+  const status = String(args.status || 'pending').toLowerCase();
+  let filter = '';
+  if (status === 'pending') filter += '&status=in.(open,in_progress)';
+  else if (['open', 'in_progress', 'done', 'cancelled'].includes(status)) filter += `&status=eq.${status}`;
+  let client = null;
+  if (args.client_id || args.client_name) {
+    const res = await resolveClient(ctx.token, args.client_id, args.client_name);
+    if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+    if (res.client) { client = res.client; filter += `&client_id=eq.${enc(client.id)}`; }
+  }
+  const r = await userRest('GET', `/tasks?select=id,client_id,platform,title,details,due_date,status,priority,created_at${filter}&order=due_date.asc.nullslast&limit=30`, ctx.token);
+  if (!r.ok) throw fail('Could not read tasks: ' + errMsg(r));
+  const rows = Array.isArray(r.data) ? r.data : [];
+  return {
+    count: rows.length,
+    status_filter: status,
+    ...(client ? { client: { id: client.id, name: client.name } } : {}),
+    tasks: rows.map(t => ({
+      id: t.id,
+      client_id: t.client_id,
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+      due_date: t.due_date || null,
+    })),
+  };
+}
+
+async function create_task(args, ctx) {
+  const title = String(args.title || '').trim();
+  if (title.length < 2 || title.length > 200) throw fail('Task title must be between 2 and 200 characters.');
+  let client = null;
+  if (args.client_id || args.client_name || ctx.activeClientId) {
+    const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+    if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+    if (res.client) client = res.client;
+  }
+  const dueDate = args.due_date || null;
+  if (dueDate && !isValidDate(dueDate)) throw fail('Invalid due_date. Use YYYY-MM-DD.');
+  const priority = ['low', 'normal', 'high'].includes(String(args.priority || 'normal').toLowerCase()) ? String(args.priority || 'normal').toLowerCase() : 'normal';
+  const row = {
+    client_id: client ? client.id : null,
+    platform: args.platform && PLATFORMS.includes(args.platform) ? args.platform : null,
+    title,
+    details: args.details ? String(args.details).trim().slice(0, 1000) : null,
+    due_date: dueDate,
+    priority,
+    status: 'open',
+  };
+  const ins = await userRest('POST', '/tasks', ctx.token, row);
+  if (!ins.ok) throw fail('Failed to create task: ' + errMsg(ins));
+  const saved = Array.isArray(ins.data) ? ins.data[0] : row;
+  await logActivity(ctx.token, ctx.user.name, 'Added', 'Task (JARVIS)', client ? client.id : '', row.platform || '', title);
+  return { saved: true, task: saved, ...(client ? { client: { id: client.id, name: client.name } } : {}) };
+}
+
+async function update_task_status(args, ctx) {
+  const id = String(args.task_id || '').trim();
+  const status = String(args.status || '').toLowerCase();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw fail('Invalid task_id.');
+  if (!['open', 'in_progress', 'done', 'cancelled'].includes(status)) throw fail('Status must be open, in_progress, done, or cancelled.');
+  const upd = await userRest('PATCH', `/tasks?id=eq.${enc(id)}`, ctx.token, { status });
+  if (!upd.ok) throw fail('Failed to update task: ' + errMsg(upd));
+  const row = Array.isArray(upd.data) ? upd.data[0] : null;
+  if (!row) throw fail('Task not found.');
+  await logActivity(ctx.token, ctx.user.name, 'Edited', 'Task (JARVIS)', row.client_id || '', '', `${row.title} -> ${status}`);
+  return { saved: true, task: { id: row.id, title: row.title, status: row.status } };
+}
+
+async function get_recent_activity_logs(args, ctx) {
+  const limit = Math.min(25, Math.max(1, Number(args.limit) || 10));
+  const r = await userRest('GET', `/activity_logs?select=id,ts,admin,action,entity,client_id,platform,details&order=ts.desc&limit=${limit}`, ctx.token);
+  if (!r.ok) throw fail('Could not load activity logs: ' + errMsg(r));
+  return { count: (r.data || []).length, logs: r.data || [] };
+}
+
 const TOOL_HANDLERS = {
   get_clients,
   get_client_by_name,
@@ -787,6 +898,11 @@ const TOOL_HANDLERS = {
   compare_client_performance,
   navigate_to_client,
   retrieve_dashboard_summary,
+  get_crm_health,
+  get_tasks,
+  create_task,
+  update_task_status,
+  get_recent_activity_logs,
 };
 
 const TOOL_DECLARATIONS = [
@@ -1006,6 +1122,60 @@ const TOOL_DECLARATIONS = [
       properties: {
         period: { type: 'STRING', description: 'today, week, last_7_days, month, last_month, year.' },
         month: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'get_crm_health',
+    description: 'Run live health checks on Supabase database, latency, today activity counts, pending tasks, active client logins, and recent failed AI operations.',
+  },
+  {
+    name: 'get_tasks',
+    description: 'List CRM tasks and reminders from public.tasks filtered by status (pending, open, in_progress, done, cancelled) or client.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        status: { type: 'STRING', description: 'pending, open, in_progress, done, cancelled, or all.' },
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'create_task',
+    description: 'Create a new CRM task or reminder for a client.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Short task title.' },
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        due_date: { type: 'STRING', description: 'Optional YYYY-MM-DD due date.' },
+        priority: { type: 'STRING', description: 'low, normal, or high.' },
+        details: { type: 'STRING' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'update_task_status',
+    description: 'Update the status of an existing CRM task (open, in_progress, done, cancelled).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        task_id: { type: 'STRING', description: 'UUID of the task.' },
+        status: { type: 'STRING', description: 'open, in_progress, done, or cancelled.' },
+      },
+      required: ['task_id', 'status'],
+    },
+  },
+  {
+    name: 'get_recent_activity_logs',
+    description: 'Retrieve recent CRM audit log entries to see what happened recently.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        limit: { type: 'INTEGER' },
       },
     },
   },
