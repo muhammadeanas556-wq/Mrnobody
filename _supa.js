@@ -2,12 +2,14 @@
 // Talks to Supabase REST and Auth APIs with fetch (no npm packages, Node 18+).
 // Files starting with "_" inside /api are not deployed as endpoints.
 //
-// Environment variables (Vercel → Settings → Environment Variables). Either name works:
+// Environment variables (Vercel -> Settings -> Environment Variables):
 //   URL            NEXT_PUBLIC_SUPABASE_URL              or SUPABASE_URL
 //   public key     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  or SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY
 //   secret key     SUPABASE_SECRET_KEY                   or SUPABASE_SERVICE_ROLE_KEY   (server only, never NEXT_PUBLIC_)
-// URL + public key are enough for the CRM to run in cloud mode. The secret key is only needed for
-// /api/admin (creating / changing / deleting client logins, changing the admin's login email).
+//   AI             GEMINI_API_KEY, GEMINI_MODEL (optional, default gemini-2.5-flash)
+//   Voice          ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
+
+const enc = encodeURIComponent;
 
 function pick(...names) {
   for (const n of names) {
@@ -15,6 +17,16 @@ function pick(...names) {
     if (v) return v;
   }
   return '';
+}
+
+function jwtRole(k) {
+  if (!/^eyJ/.test(k)) return '';
+  try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url').toString('utf8')).role || ''; } catch (e) { return ''; }
+}
+
+// Legacy service_role keys are JWTs whose payload has "role":"service_role".
+function isServiceJwt(k) {
+  return jwtRole(k) === 'service_role';
 }
 
 function env() {
@@ -30,18 +42,23 @@ function env() {
   return { url, anon, service, ok, adminOk: Boolean(ok && service && !serviceIsPublic), serviceIsPublic, anonIsSecret: Boolean(anon) && !anonOk };
 }
 
-function jwtRole(k) {
-  if (!/^eyJ/.test(k)) return '';
-  try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url').toString('utf8')).role || ''; } catch (e) { return ''; }
+function aiEnv() {
+  const geminiKey = pick('GEMINI_API_KEY');
+  const geminiModel = pick('GEMINI_MODEL') || 'gemini-2.5-flash';
+  const elevenKey = pick('ELEVENLABS_API_KEY');
+  const elevenVoiceId = pick('ELEVENLABS_VOICE_ID');
+  return {
+    geminiKey,
+    geminiModel,
+    elevenKey,
+    elevenVoiceId,
+    aiOk: Boolean(geminiKey),
+    ttsOk: Boolean(elevenKey && elevenVoiceId),
+    sttOk: Boolean(elevenKey),
+  };
 }
 
-// Legacy service_role keys are JWTs whose payload has "role":"service_role".
-function isServiceJwt(k) {
-  if (!/^eyJ/.test(k)) return false;
-  try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url').toString('utf8')).role === 'service_role'; } catch (e) { return false; }
-}
-
-// New-format keys (sb_publishable_… / sb_secret_…) are not JWTs: Supabase only accepts them on the
+// New-format keys (sb_publishable_... / sb_secret_...) are not JWTs: Supabase only accepts them on the
 // `apikey` header. Legacy anon / service_role keys are JWTs and also go on `Authorization: Bearer`.
 function keyHeaders(key, userToken) {
   const h = { apikey: key, 'Content-Type': 'application/json' };
@@ -71,9 +88,11 @@ function publicRest(method, path) {
 }
 
 // PostgREST as the signed-in user (public key + their access token, RLS applies).
-function userRest(method, path, token) {
+function userRest(method, path, token, body, prefer) {
   const e = env();
-  return call(method, e.url + '/rest/v1' + path, null, keyHeaders(e.anon, token));
+  const h = keyHeaders(e.anon, token);
+  if (prefer || (method !== 'GET' && method !== 'HEAD')) h.Prefer = prefer || 'return=representation';
+  return call(method, e.url + '/rest/v1' + path, body == null ? null : body, h);
 }
 
 // GoTrue (Auth). With a user's access token: identifies that user (public key is enough).
@@ -96,12 +115,96 @@ function send(res, code, obj, headers) {
   res.end(JSON.stringify(obj));
 }
 
-async function readBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch (e) { return {}; } }
+async function readBody(req, maxBytes = 256 * 1024) {
+  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body;
+  if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > maxBytes) { const e = new Error('Request payload too large.'); e.status = 413; throw e; }
+    try { return JSON.parse(req.body); } catch (e) { return {}; }
+  }
   const chunks = [];
-  for await (const c of req) chunks.push(c);
+  let total = 0;
+  for await (const c of req) {
+    total += c.length;
+    if (total > maxBytes) { const e = new Error('Request payload too large.'); e.status = 413; throw e; }
+    chunks.push(c);
+  }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch (e) { return {}; }
 }
 
-module.exports = { env, rest, publicRest, userRest, auth, errMsg, send, readBody, keyHeaders };
+// In-memory sliding-window rate limiter per serverless instance.
+const RATE_BUCKETS = new Map();
+function checkRateLimit(key, limit = 60, windowMs = 60000) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  let arr = RATE_BUCKETS.get(key);
+  if (!arr) { arr = []; RATE_BUCKETS.set(key, arr); }
+  while (arr.length && arr[0] <= cutoff) arr.shift();
+  if (arr.length >= limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((arr[0] + windowMs - now) / 1000));
+    return { ok: false, retryAfterSec };
+  }
+  arr.push(now);
+  if (RATE_BUCKETS.size > 2000) {
+    for (const [k, v] of RATE_BUCKETS) { if (!v.length || v[v.length - 1] <= cutoff) RATE_BUCKETS.delete(k); }
+  }
+  return { ok: true, retryAfterSec: 0 };
+}
+
+function clientIp(req) {
+  const fwd = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+  return fwd || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+// Verifies Bearer token against Supabase Auth and confirms profiles.role === 'admin' under RLS.
+async function verifyAdmin(req) {
+  const e = env();
+  if (!e.ok) return { ok: false, status: 500, error: 'Server is missing Supabase configuration.' };
+  const token = String((req.headers && req.headers.authorization) || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { ok: false, status: 401, error: 'Not signed in.' };
+  const me = await auth('GET', '/user', null, token);
+  if (!me.ok || !me.data || !me.data.id) {
+    return { ok: false, status: 401, error: 'Your session has expired. Please sign in again.' };
+  }
+  const own = await userRest('GET', `/profiles?id=eq.${enc(me.data.id)}&select=id,role,name`, token);
+  if (!own.ok) return { ok: false, status: 502, error: 'Could not verify your account permissions.' };
+  const profile = Array.isArray(own.data) ? own.data[0] : null;
+  if (!profile || profile.role !== 'admin') {
+    return { ok: false, status: 403, error: 'Only the admin can do this.' };
+  }
+  return { ok: true, user: { id: me.data.id, email: me.data.email || '', name: profile.name || 'Admin', role: 'admin' }, token };
+}
+
+// Pakistan Standard Time (Asia/Karachi, UTC+05:00) date helpers
+function pktToday(nowMs = Date.now()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date(nowMs));
+  const y = parts.find(p => p.type === 'year').value;
+  const m = parts.find(p => p.type === 'month').value;
+  const d = parts.find(p => p.type === 'day').value;
+  return `${y}-${m}-${d}`;
+}
+
+function isValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function addDays(dateStr, delta) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+function safeError(e, fallback = 'An unexpected server error occurred.') {
+  if (e && e.expected && e.message) return e.message;
+  if (e && e.status === 413) return 'Request payload too large.';
+  return fallback;
+}
+
+module.exports = {
+  env, aiEnv, rest, publicRest, userRest, auth, errMsg, send, readBody, keyHeaders,
+  verifyAdmin, checkRateLimit, clientIp, pktToday, isValidDate, addDays, safeError,
+};

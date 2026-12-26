@@ -1,7 +1,8 @@
 // Admin-only actions that need the Supabase secret (service role) key:
 // creating / changing / deleting client logins (one login = one email + password, many projects) and changing the admin's own login email.
-// Every request is checked: valid session + profiles.role = 'admin'.
-const { env, rest, userRest, auth, errMsg, send, readBody } = require('./_supa');
+// Every request is checked: valid session + profiles.role = 'admin' + rate limiting.
+const supa = require('./_supa');
+const { env, rest, auth, errMsg, send, readBody, verifyAdmin, checkRateLimit, clientIp, safeError } = supa;
 
 const KEY_HELP = why => why + ' Fix: Supabase → Project Settings → API Keys → Secret keys → copy the sb_secret_… key of this same project → Vercel → Settings → Environment Variables → SUPABASE_SECRET_KEY → paste (no quotes or spaces) → Save → Deployments → Redeploy.';
 
@@ -15,7 +16,6 @@ const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_PROJECTS = 500;
 
-// Validates [{clientId, platforms:[...]}, ...]: every project must exist and every platform must be one of that project's platforms.
 async function checkProjects(list) {
   if (!Array.isArray(list) || !list.length) fail('Assign at least one project.');
   if (list.length > MAX_PROJECTS) fail('Too many projects.');
@@ -66,7 +66,6 @@ function checkPassword(p) {
 }
 const BAN_FOREVER = '876000h';
 
-// One email + one password per client login, any number of projects.
 async function createClientLogin(b) {
   const email = String(b.email || '').trim().toLowerCase();
   if (!EMAIL.test(email)) fail('Enter a valid email address.');
@@ -91,7 +90,7 @@ async function createClientLogin(b) {
     await setProjects(a.data[0].id, projects);
     return { login: await loginWithProjects(a.data[0].id) };
   } catch (e) {
-    await auth('DELETE', '/admin/users/' + userId); // roll back (login row + projects are removed with the user)
+    await auth('DELETE', '/admin/users/' + userId);
     await rest('DELETE', `/client_logins?user_id=eq.${enc(userId)}`);
     throw e;
   }
@@ -147,35 +146,36 @@ async function updateSelf(b, me) {
 const ACTIONS = { createClientLogin, updateClientLogin, deleteClientLogin, updateSelf };
 
 module.exports = async (req, res) => {
+  try { await handle(req, res); } catch (e) {
+    console.error('[api/admin]', e && e.message);
+    if (!res.writableEnded) send(res, e && e.status ? e.status : 500, { error: safeError(e, 'An unexpected server error occurred.') });
+  }
+};
+
+async function handle(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, { Allow: 'POST' });
+  const rl = checkRateLimit('admin:' + clientIp(req), 40, 60000);
+  if (!rl.ok) return send(res, 429, { error: 'Too many requests. Please wait a moment.' }, { 'Retry-After': String(rl.retryAfterSec) });
+
   const e = env();
   if (!e.ok) return send(res, 500, { error: 'Server is missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.' });
   if (e.serviceIsPublic) return send(res, 503, { error: KEY_HELP('SUPABASE_SECRET_KEY in Vercel contains the publishable (public) key, not the secret key.') });
   if (!e.adminOk) return send(res, 503, { error: 'Client logins can only be managed after SUPABASE_SECRET_KEY is added in Vercel → Settings → Environment Variables (then redeploy).' });
 
-  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!token) return send(res, 401, { error: 'Not signed in.' });
-  const me = await auth('GET', '/user', null, token);
-  if (!me.ok || !me.data || !me.data.id) return send(res, 401, { error: 'Your session has expired. Please sign in again.' });
+  const authRes = await verifyAdmin(req);
+  if (!authRes.ok) return send(res, authRes.status, { error: authRes.error });
 
-  // 1) Is the caller the admin? Read with the caller's own session (RLS lets everyone read their own profile),
-  //    so a wrong secret key can no longer be reported as "Only the admin can do this."
-  const own = await userRest('GET', `/profiles?id=eq.${enc(me.data.id)}&select=role`, token);
-  if (!own.ok) return send(res, 502, { error: 'Could not read your profile from the database: ' + errMsg(own) });
-  if (!own.data[0] || own.data[0].role !== 'admin') return send(res, 403, { error: 'Only the admin can do this.' });
-
-  // 2) Does the secret key actually work for this Supabase project? It must see the same profile.
-  const prof = await rest('GET', `/profiles?id=eq.${enc(me.data.id)}&select=role`);
+  const prof = await rest('GET', `/profiles?id=eq.${enc(authRes.user.id)}&select=role`);
   if (!prof.ok) return send(res, 503, { error: KEY_HELP(`Supabase rejected SUPABASE_SECRET_KEY (${errMsg(prof)}).`) });
   if (!prof.data[0]) return send(res, 503, { error: KEY_HELP('SUPABASE_SECRET_KEY in Vercel is not a secret key for this project (it can’t see your admin profile).') });
 
-  const body = await readBody(req);
+  const body = await readBody(req, 128 * 1024);
   const fn = ACTIONS[body.action];
   if (!fn) return send(res, 400, { error: 'Unknown action.' });
   try {
-    send(res, 200, await fn(body, me.data));
-  } catch (e) {
-    if (!e.expected) console.error(e);
-    send(res, e.expected ? 400 : 500, { error: e.expected ? e.message : 'Server error. Please try again.' });
+    send(res, 200, await fn(body, authRes.user));
+  } catch (err) {
+    if (!err.expected) console.error('[api/admin action]', err && err.message);
+    send(res, err.expected ? 400 : 500, { error: safeError(err) });
   }
-};
+}
