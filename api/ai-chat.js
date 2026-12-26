@@ -7,11 +7,12 @@ const {
 } = require('./_supa');
 const { TOOL_DECLARATIONS, executeTool } = require('./_ai_tools');
 
-const MAX_TOOL_ROUNDS = 5;
+const MAX_TOOL_ROUNDS = 4;
 const MAX_HISTORY_TURNS = 8;
-const GEMINI_TIMEOUT_MS = 22000;
+const PER_ATTEMPT_TIMEOUT_MS = 6000;
+const TOTAL_GEMINI_BUDGET_MS = 8500; // Fits safely inside Vercel serverless timeout so socket never hangs
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
-const MAX_RETRIES_PER_MODEL = 2; // 1 initial + 2 retries with backoff+jitter before switching to fallback
+const MAX_RETRIES_PER_MODEL = 1; // 1 initial + 1 fast retry before immediate failover to fallback model
 
 // Per-serverless-instance endpoint cache + per-model circuit breaker
 let CACHED_ENDPOINT_TYPE = null;
@@ -31,7 +32,7 @@ function circuitIsOpen(model) {
 function recordCircuitFailure(model) {
   const c = CIRCUIT.get(model) || { fails: 0, openUntil: 0 };
   c.fails++;
-  if (c.fails >= 3) c.openUntil = Date.now() + 45000; // open for 45s
+  if (c.fails >= 2) c.openUntil = Date.now() + 45000; // open for 45s after 2 consecutive transient failures
   CIRCUIT.set(model, c);
 }
 function recordCircuitSuccess(model) {
@@ -44,10 +45,10 @@ function sleep(ms) {
 
 function backoffMs(attempt, retryAfterHeader) {
   const ra = Number(retryAfterHeader);
-  if (Number.isFinite(ra) && ra > 0 && ra <= 10) return Math.round(ra * 1000);
-  const base = 350 * Math.pow(2, attempt);
-  const jitter = Math.floor(Math.random() * 250);
-  return Math.min(3500, base + jitter);
+  if (Number.isFinite(ra) && ra > 0 && ra <= 2) return Math.round(ra * 1000);
+  const base = 250 * Math.pow(2, attempt);
+  const jitter = Math.floor(Math.random() * 150);
+  return Math.min(900, base + jitter);
 }
 
 function buildSystemInstruction(ctx) {
@@ -99,9 +100,10 @@ function makeEndpoint(type, model, apiKey) {
     : `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
 }
 
-async function callGeminiOnce(endpoint, payload, apiKey) {
+async function callGeminiOnce(endpoint, payload, apiKey, timeoutMs) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), GEMINI_TIMEOUT_MS);
+  const ms = Math.max(1500, Math.min(PER_ATTEMPT_TIMEOUT_MS, timeoutMs || PER_ATTEMPT_TIMEOUT_MS));
+  const timer = setTimeout(() => ac.abort(), ms);
   try {
     const r = await fetch(endpoint, {
       method: 'POST',
@@ -123,7 +125,7 @@ async function callGeminiOnce(endpoint, payload, apiKey) {
     return data;
   } catch (e) {
     if (e && e.name === 'AbortError') {
-      const err = new Error('AI request timed out.');
+      const err = new Error('AI provider timed out.');
       err.status = 504;
       err.isUpstream = true;
       throw err;
@@ -138,7 +140,7 @@ async function callGeminiOnce(endpoint, payload, apiKey) {
   }
 }
 
-async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, payload) {
+async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, payload, deadlineAt) {
   const candidateModels = [...new Set([primaryModel, fallbackModel, 'gemini-3.8-flash-lite'].filter(Boolean))];
   const orderedTypes = CACHED_ENDPOINT_TYPE
     ? [CACHED_ENDPOINT_TYPE, CACHED_ENDPOINT_TYPE === 'vertex' ? 'studio' : 'vertex']
@@ -148,16 +150,19 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
   let retriesUsed = 0;
 
   for (const model of candidateModels) {
+    if (Date.now() >= deadlineAt - 500) break;
     if (circuitIsOpen(model) && candidateModels.length > 1) {
-      continue; // Skip tripped model immediately -> fast failover to fallback
+      continue;
     }
 
     for (let tIdx = 0; tIdx < orderedTypes.length; tIdx++) {
       const type = orderedTypes[tIdx];
       let attempt = 0;
       while (attempt <= MAX_RETRIES_PER_MODEL) {
+        const remaining = deadlineAt - Date.now();
+        if (remaining < 1200) break;
         try {
-          const data = await callGeminiOnce(makeEndpoint(type, model, apiKey), payload, apiKey);
+          const data = await callGeminiOnce(makeEndpoint(type, model, apiKey), payload, apiKey, remaining);
           CACHED_ENDPOINT_TYPE = type;
           recordCircuitSuccess(model);
           return { data, modelUsed: model, retriesUsed, usedFallback: model !== primaryModel };
@@ -165,25 +170,17 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
           lastErr = e;
           const status = e && e.status ? e.status : 502;
 
-          // Non-retryable client/auth errors: do NOT retry same endpoint
           if (status === 400) throw e;
-          if (status === 401 || status === 403) {
-            // Try alternate endpoint type once (vertex <-> studio), never retry same endpoint
-            break;
-          }
-          if (status === 404) {
-            // Unsupported model on this endpoint -> try alternate endpoint or next fallback model
-            break;
-          }
+          if (status === 401 || status === 403 || status === 404) break;
           if (TRANSIENT_STATUSES.has(status)) {
             recordCircuitFailure(model);
-            if (attempt < MAX_RETRIES_PER_MODEL) {
+            const wait = backoffMs(attempt, e.retryAfter);
+            if (attempt < MAX_RETRIES_PER_MODEL && (deadlineAt - Date.now()) > wait + 1500) {
               retriesUsed++;
-              await sleep(backoffMs(attempt, e.retryAfter));
+              await sleep(wait);
               attempt++;
               continue;
             }
-            // Exhausted retries on this model -> break out to try fallback model
             tIdx = orderedTypes.length;
             break;
           }
@@ -193,14 +190,22 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
     }
   }
 
-  throw lastErr || new Error('All AI models are currently unavailable.');
+  throw lastErr || Object.assign(new Error('AI request exceeded time budget.'), { status: 504, isUpstream: true });
 }
 
 // =====================================================================
 // PATH A — Direct Fast CRM Intelligence (Zero Gemini calls, works even during 503 outages)
 // =====================================================================
 async function tryFastCrmPath(message, ctx) {
-  const q = message.toLowerCase().trim();
+  const q = message.toLowerCase().trim().replace(/[?.!,]+$/g, '');
+
+  // 0) Instant greetings / presence check (<5ms, zero Gemini call)
+  if (/^(hello|hi|hey|salam|assalam\s*o?\s*alaikum|jarvis|hello jarvis|hi jarvis|hey jarvis|are you there|are you listening|you there|can you hear me)$/i.test(q)) {
+    return {
+      reply: 'Yes, Sir. I am online and listening. How may I assist you with your CRM?',
+      toolCalls: [],
+    };
+  }
 
   // 1) CRM Health / Status / What is happening
   if (/\b(check (the )?(entire )?crm|crm health|crm status|system status|what('s| is) happening in (my |the )?crm)\b/i.test(q)) {
@@ -381,13 +386,14 @@ async function handle(req, res) {
   let modelUsed = ai.geminiModel;
   let totalRetries = 0;
 
+  const deadlineAt = t0 + TOTAL_GEMINI_BUDGET_MS;
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const out = await callGeminiWithReliability(ai.geminiKey, ai.geminiModel, ai.geminiFallbackModel, {
       systemInstruction,
       contents,
       tools,
       generationConfig: { temperature: 0.2, maxOutputTokens: 700 },
-    });
+    }, deadlineAt);
     modelUsed = out.modelUsed;
     totalRetries += out.retriesUsed;
     const resp = out.data;

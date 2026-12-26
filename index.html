@@ -1567,13 +1567,41 @@ function pickJarvisBrowserVoice(){
  return AI.cachedVoice;
 }
 function jUnlockAudio(){
+ if(AI._audioUnlocked)return;
+ AI._audioUnlocked=true;
  try{
   const AC=window.AudioContext||window.webkitAudioContext;
-  if(AC){if(!AI._ac)AI._ac=new AC();if(AI._ac.state==='suspended')AI._ac.resume().catch(()=>{})}
+  if(AC){
+   if(!AI._ac)AI._ac=new AC();
+   if(AI._ac.state==='suspended')AI._ac.resume().catch(()=>{});
+   // Play 1-sample silent buffer synchronously to permanently unlock Web Audio on iOS Safari
+   const b=AI._ac.createBuffer(1,1,22050),s=AI._ac.createBufferSource();
+   s.buffer=b;s.connect(AI._ac.destination);s.start(0);
+  }
  }catch(e){}
  if(window.speechSynthesis){
-  try{window.speechSynthesis.getVoices();if(window.speechSynthesis.paused)window.speechSynthesis.resume()}catch(e){}
+  try{
+   window.speechSynthesis.getVoices();
+   if(window.speechSynthesis.paused)window.speechSynthesis.resume();
+   // Synchronous silent utterance strictly required by iOS Safari to unlock speechSynthesis for async replies
+   const prime=new SpeechSynthesisUtterance(' ');
+   prime.volume=0;prime.rate=10;
+   window.speechSynthesis.speak(prime);
+  }catch(e){}
  }
+ jLog('Audio unlocked via user gesture');
+}
+function jChime(){
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  if(!AI._ac)AI._ac=new AC();
+  if(AI._ac.state==='suspended')AI._ac.resume().catch(()=>{});
+  const now=AI._ac.currentTime,osc=AI._ac.createOscillator(),g=AI._ac.createGain();
+  osc.type='sine';osc.frequency.setValueAtTime(587.33,now);osc.frequency.exponentialRampToValueAtTime(880,now+0.09);
+  g.gain.setValueAtTime(0.08,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.14);
+  osc.connect(g);g.connect(AI._ac.destination);osc.start(now);osc.stop(now+0.15);
+ }catch(e){}
 }
 function jChunkSpeech(text){
  const clean=String(text||'').replace(/\s+/g,' ').trim();
@@ -1700,7 +1728,9 @@ async function aiSend(text,{fromVoice=false}={}){
 
  if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}
  jStopRec();
- AI.reqAbort=new AbortController();
+ const ac=new AbortController();
+ AI.reqAbort=ac;
+ const reqTimer=setTimeout(()=>{try{ac.abort()}catch(e){}},15000); // Hard 15s frontend timeout — NEVER stuck thinking!
  AI.messages.push({role:'user',text});aiRenderMsgs();
  jSetState('processing','JARVIS is thinking…',false);
  const t0=performance.now();
@@ -1709,12 +1739,12 @@ async function aiSend(text,{fromVoice=false}={}){
    jSetState('error');
    AI.messages.push({kind:'err',text:'JARVIS requires cloud mode connected to Supabase.'});aiRenderMsgs();return;
   }
-  const tok=await aiToken();if(!tok)throw new Error('Your session has expired, sir. Please sign in again.');
+  const tok=await aiToken();if(!tok)throw new Error('Your session has expired, Sir. Please sign in again.');
   const nav=currentNavContext();
   const activeClientId=nav.inProfile?nav.clientId:(AI.activeClient?AI.activeClient.id:'');
   const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
   const r=await fetch('/api/ai-chat',{
-   method:'POST',signal:AI.reqAbort.signal,
+   method:'POST',signal:ac.signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},
    body:JSON.stringify({message:text,history:AI.history.slice(-8),context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})
   });
@@ -1726,14 +1756,13 @@ async function aiSend(text,{fromVoice=false}={}){
   AI.history.push({role:'user',text},{role:'model',text:j.reply||''});
   if(AI.history.length>16)AI.history=AI.history.slice(-16);
   if(j.activeClient&&j.activeClient.id)AI.activeClient=j.activeClient;
-  AI.messages.push({role:'model',text:j.reply||'Done, sir.',savedRecords:j.savedRecords||[],report:j.report||null});
+  AI.messages.push({role:'model',text:j.reply||'Done, Sir.',savedRecords:j.savedRecords||[],report:j.report||null});
   aiRenderMsgs();aiUpdateCtxBar();
   if(j.mutating){loadCloud().then(()=>refresh()).catch(()=>{})}
   if(j.notification&&j.notification.title){toast(j.notification.title,j.notification.kind||'ok')}
   if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
   const afterReply=()=>{
    if(fromVoice||AI.wakeOn){
-    // Stay in COMMAND_LISTENING for natural multi-turn follow-up (auto-falls back to WAKE_LISTENING after silence)
     jStartEngine('command_listening');
    }else{
     jSetState('completed');setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1200);
@@ -1742,13 +1771,18 @@ async function aiSend(text,{fromVoice=false}={}){
   if(j.spokenReply&&!AI.muted)aiSpeak(j.spokenReply,afterReply);
   else afterReply();
  }catch(e){
-  if(e&&e.name==='AbortError')return;
-  jLog('API Error: '+(e&&e.message));
+  const timedOut=e&&e.name==='AbortError'&&AI.reqAbort===ac;
+  if(e&&e.name==='AbortError'&&!timedOut)return;
+  const msg=timedOut?'JARVIS timed out after 15 seconds, Sir. Please try again.':(e&&e.message||'JARVIS encountered an error.');
+  jLog('API Error: '+msg);
   jSetState('error');
-  AI.messages.push({kind:'err',text:e.message||'JARVIS encountered an error.'});aiRenderMsgs();
-  // Never leave JARVIS permanently stuck after an API error
+  AI.messages.push({kind:'err',text:msg});aiRenderMsgs();
   setTimeout(()=>{if(AI.state==='error'){if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle')}},2200);
- }finally{AI.reqAbort=null}
+ }finally{
+  clearTimeout(reqTimer);
+  if(AI.reqAbort===ac)AI.reqAbort=null;
+  if(AI.state==='processing')jSetState(AI.wakeOn?'wake_listening':'idle');
+ }
 }
 
 /* Single unified SpeechRecognition engine — eliminates duplicate sessions & cross-device lockups */
@@ -1805,13 +1839,15 @@ function jStartEngine(mode){
     handled=true;AI.lastWakeAt=now;AI.diag.wakeCount++;
     jLog('Wake word detected');
     jStopRec();
+    jChime();
     jSetState('wake_detected','Wake word "Jarvis" detected',true);
     if(!AI.open)openAI();
     if(hit.trailing&&hit.trailing.length>=3){
      aiSend(hit.trailing,{fromVoice:true});
     }else{
      AI.messages.push({role:'model',text:'Yes, Sir?'});aiRenderMsgs();
-     aiSpeak('Yes, Sir?',()=>jStartEngine('command_listening'));
+     // Brief 140ms pause lets iOS Safari switch audio session from mic capture back to loudspeaker
+     setTimeout(()=>aiSpeak('Yes, Sir?',()=>jStartEngine('command_listening')),140);
     }
     return;
    }
