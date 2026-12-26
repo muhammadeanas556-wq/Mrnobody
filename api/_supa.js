@@ -7,7 +7,7 @@
 //   public key     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  or SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY
 //   secret key     SUPABASE_SECRET_KEY                   or SUPABASE_SERVICE_ROLE_KEY   (server only, never NEXT_PUBLIC_)
 //   AI             GEMINI_API_KEY, GEMINI_MODEL (optional, default gemini-2.5-flash)
-//   Voice          ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
+//   Custom Voice   FISH_AUDIO_API_KEY, FISH_AUDIO_VOICE_ID (optional; falls back to browser voice if unset)
 
 const enc = encodeURIComponent;
 
@@ -24,7 +24,6 @@ function jwtRole(k) {
   try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url').toString('utf8')).role || ''; } catch (e) { return ''; }
 }
 
-// Legacy service_role keys are JWTs whose payload has "role":"service_role".
 function isServiceJwt(k) {
   return jwtRole(k) === 'service_role';
 }
@@ -34,10 +33,8 @@ function env() {
   const anon = pick('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
   const service = pick('SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY');
   const urlOk = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url);
-  // A secret key must never be used as the public key (it would be sent to every browser).
   const anonOk = Boolean(anon) && !/^sb_secret_/.test(anon) && !isServiceJwt(anon);
   const ok = Boolean(urlOk && anonOk);
-  // The secret key variable must hold a real secret key, not the publishable / anon key again.
   const serviceIsPublic = Boolean(service) && (/^sb_publishable_/.test(service) || service === anon || jwtRole(service) === 'anon');
   return { url, anon, service, ok, adminOk: Boolean(ok && service && !serviceIsPublic), serviceIsPublic, anonIsSecret: Boolean(anon) && !anonOk };
 }
@@ -45,21 +42,19 @@ function env() {
 function aiEnv() {
   const geminiKey = pick('GEMINI_API_KEY');
   const geminiModel = pick('GEMINI_MODEL') || 'gemini-2.5-flash';
-  const elevenKey = pick('ELEVENLABS_API_KEY');
-  const elevenVoiceId = pick('ELEVENLABS_VOICE_ID');
+  const fishKey = pick('FISH_AUDIO_API_KEY');
+  const fishVoiceId = pick('FISH_AUDIO_VOICE_ID');
   return {
     geminiKey,
     geminiModel,
-    elevenKey,
-    elevenVoiceId,
+    geminiIsVertexExpress: geminiKey.startsWith('AQ.'),
+    fishKey,
+    fishVoiceId,
     aiOk: Boolean(geminiKey),
-    ttsOk: Boolean(elevenKey && elevenVoiceId),
-    sttOk: Boolean(elevenKey),
+    customVoiceOk: Boolean(fishKey && fishVoiceId),
   };
 }
 
-// New-format keys (sb_publishable_... / sb_secret_...) are not JWTs: Supabase only accepts them on the
-// `apikey` header. Legacy anon / service_role keys are JWTs and also go on `Authorization: Bearer`.
 function keyHeaders(key, userToken) {
   const h = { apikey: key, 'Content-Type': 'application/json' };
   if (userToken) h.Authorization = 'Bearer ' + userToken;
@@ -75,19 +70,16 @@ async function call(method, url, body, headers) {
   return { ok: r.ok, status: r.status, data };
 }
 
-// PostgREST with the secret / service role key (bypasses RLS — server only, never sent to the browser).
 function rest(method, path, body, prefer) {
   const e = env();
   return call(method, e.url + '/rest/v1' + path, body, { ...keyHeaders(e.service), Prefer: prefer || 'return=representation' });
 }
 
-// PostgREST with the public key (RLS applies, like an anonymous visitor). Used for public reads.
 function publicRest(method, path) {
   const e = env();
   return call(method, e.url + '/rest/v1' + path, null, keyHeaders(e.anon));
 }
 
-// PostgREST as the signed-in user (public key + their access token, RLS applies).
 function userRest(method, path, token, body, prefer) {
   const e = env();
   const h = keyHeaders(e.anon, token);
@@ -95,8 +87,6 @@ function userRest(method, path, token, body, prefer) {
   return call(method, e.url + '/rest/v1' + path, body == null ? null : body, h);
 }
 
-// GoTrue (Auth). With a user's access token: identifies that user (public key is enough).
-// Without: the admin API, which needs the secret key.
 function auth(method, path, body, token) {
   const e = env();
   return call(method, e.url + '/auth/v1' + path, body, token ? keyHeaders(e.anon, token) : keyHeaders(e.service));
@@ -131,7 +121,6 @@ async function readBody(req, maxBytes = 256 * 1024) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch (e) { return {}; }
 }
 
-// In-memory sliding-window rate limiter per serverless instance.
 const RATE_BUCKETS = new Map();
 function checkRateLimit(key, limit = 60, windowMs = 60000) {
   const now = Date.now();
@@ -155,7 +144,6 @@ function clientIp(req) {
   return fwd || (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
-// Verifies Bearer token against Supabase Auth and confirms profiles.role === 'admin' under RLS.
 async function verifyAdmin(req) {
   const e = env();
   if (!e.ok) return { ok: false, status: 500, error: 'Server is missing Supabase configuration.' };
@@ -174,7 +162,6 @@ async function verifyAdmin(req) {
   return { ok: true, user: { id: me.data.id, email: me.data.email || '', name: profile.name || 'Admin', role: 'admin' }, token };
 }
 
-// Pakistan Standard Time (Asia/Karachi, UTC+05:00) date helpers
 function pktToday(nowMs = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit'

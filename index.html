@@ -171,8 +171,29 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .fab-c{width:56px;height:56px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:#fff;transition:transform .16s,box-shadow .16s,filter .16s;position:relative}
 .fab-c:hover{transform:translateY(-2px) scale(1.04)}.fab-c:active{transform:scale(.95)}
 .fab-c .i{width:24px;height:24px}
-.fab-ai{background:linear-gradient(135deg,#4f46e5 0%,#2346d8 55%,#0ea5e9 100%);box-shadow:0 10px 26px -4px rgba(35,70,216,.55),0 0 0 3px rgba(255,255,255,.85)}
-.fab-ai::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid rgba(79,70,229,.28);pointer-events:none}
+.fab-ai{background:radial-gradient(circle at 30% 30%,#38bdf8 0%,#2346d8 52%,#0b1026 100%);box-shadow:0 10px 26px -4px rgba(14,165,233,.6),0 0 0 3px rgba(255,255,255,.88)}
+.fab-ai::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(56,189,248,.45);pointer-events:none;transition:border-color .2s,transform .2s}
+.fab-ai[data-state="wake"]::after{border-color:#22d3ee;animation:jring 1s ease-out infinite}
+.fab-ai[data-state="listening"]{background:radial-gradient(circle at 30% 30%,#fb7185 0%,#dc2626 60%,#7f1d1d 100%);box-shadow:0 0 0 5px rgba(220,38,38,.25),0 10px 24px -4px rgba(220,38,38,.55)}
+.fab-ai[data-state="listening"]::after{border-color:#f87171;animation:jring 1.1s ease-out infinite}
+.fab-ai[data-state="processing"]::after,.fab-ai[data-state="executing"]::after{border-color:#38bdf8 transparent #818cf8 transparent;animation:rot .9s linear infinite}
+.fab-ai[data-state="speaking"]{box-shadow:0 0 0 6px rgba(56,189,248,.28),0 10px 28px -4px rgba(14,165,233,.7)}
+.fab-ai[data-state="speaking"]::after{border-color:#38bdf8;animation:jring 1.3s ease-in-out infinite}
+.fab-ai[data-state="completed"]{background:radial-gradient(circle at 30% 30%,#34d399 0%,#0d8a4e 70%,#064e3b 100%)}
+.fab-ai[data-state="error"]{background:radial-gradient(circle at 30% 30%,#fbbf24 0%,#d97706 70%,#78350f 100%)}
+.fab-wdot{position:absolute;top:2px;right:2px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid #fff;box-shadow:0 0 8px #22c55e;display:none}
+.fab-ai.wake-on .fab-wdot{display:block}
+@keyframes jring{0%{transform:scale(.98);opacity:.95}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
+.j-state{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:#e0f2fe;color:#0369a1}
+.j-state[data-s="listening"],.j-state[data-s="wake"]{background:#fee2e2;color:#b91c1c}
+.j-state[data-s="processing"],.j-state[data-s="executing"]{background:#e0e7ff;color:#3730a3}
+.j-state[data-s="speaking"]{background:#cffafe;color:#0e7490}
+.j-state[data-s="completed"]{background:var(--oks);color:var(--ok)}
+.j-state[data-s="error"]{background:var(--bads);color:var(--bad)}
+.j-wakebar{display:flex;align-items:center;gap:8px;padding:7px 14px;background:#0f172a;color:#cbd5e1;font-size:12px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
+.j-wakebar button{border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.07);color:#fff;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.j-wakebar button.on{background:#0284c7;border-color:#38bdf8;color:#fff}
+.j-wakebar .sp{flex:1}
 .fab-daily{background:#11141a;box-shadow:0 10px 24px -6px rgba(15,19,34,.5),0 0 0 3px rgba(255,255,255,.85)}
 .fab-daily:hover{background:#1f2533}
 .fab-tip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);background:#11141a;color:#fff;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;box-shadow:var(--sh2)}
@@ -259,9 +280,10 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
  </div>
  <nav class="bnav" id="bnav" aria-label="Main"></nav>
  <div class="fab-dock" aria-label="Quick actions">
-  <button class="fab-c fab-ai" id="aiFab" data-act="openAI" aria-label="Open AI Voice Assistant" title="AI Assistant">
-   <span class="fab-tip">AI Assistant</span>
-   <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+  <button class="fab-c fab-ai" id="aiFab" data-act="openAI" data-state="idle" aria-label="Open JARVIS Assistant" title="JARVIS">
+   <span class="fab-tip">JARVIS · Say "Jarvis"</span>
+   <span class="fab-wdot" title="Wake word active"></span>
+   <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
   </button>
   <button class="fab-c fab-daily" id="dailyFab" data-act="addAct" aria-label="Open Daily Report" title="Daily Report">
    <span class="fab-tip">Daily Report</span>
@@ -1427,101 +1449,243 @@ function mNewPw(){modal({title:'Choose a new password',body:`<form id="npf" nova
  foot:`<button class="btn ghost" data-x>Later</button><button class="btn pri" type="submit" form="npf" id="npsv">${I('check')} Save new password</button>`,onMount:w=>{const F=$('#npf',w);setTimeout(()=>F.p.focus(),50);
   F.onsubmit=async e=>{e.preventDefault();const p=F.p.value,er=$('#nperr',w),btn=$('#npsv',w);er.textContent='';if(p.length<8)return er.textContent='Use at least 8 characters.';if(p!==F.p2.value)return er.textContent='The two passwords don’t match.';
    busy(btn,true);try{const{error}=await SB.auth.updateUser({password:p});if(error)throw error;if(ME&&ME.role==='admin')log('Edited','Admin login','','','Password reset by email link');w.close();toast('Password changed','ok')}catch(x){er.textContent=(x&&x.message)||'Could not change the password.'}finally{busy(btn,false)}}}})}
-/* ================= AI Voice Assistant (Gemini + ElevenLabs) ================= */
-const AI={open:false,el:null,history:[],messages:[],muted:false,busy:false,recording:false,audio:null,mediaRec:null,recognition:null,activeClient:null};
-function aiStopAudio(){if(AI.audio){try{AI.audio.pause();AI.audio.currentTime=0}catch(e){}AI.audio=null}if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}}
-function aiSetStatus(txt,pulse=false){if(!AI.el)return;const s=$('#aiSt',AI.el);if(!txt){s.hidden=true;s.innerHTML='';return}s.hidden=false;s.innerHTML=(pulse?'<span class="ai-pulse"></span>':'<span class="spin" style="width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .7s linear infinite"></span>')+`<span>${esc(txt)}</span>`}
-function aiUpdateCtxBar(){if(!AI.el)return;const nav=currentNavContext(),ac=nav.inProfile?{id:nav.clientId,name:nav.clientName}:AI.activeClient;const b=$('#aiCtxLbl',AI.el);if(b)b.innerHTML=ac?`Active client: <b>${esc(ac.name)}</b>${nav.inProfile?' <span class="pill acc">Open profile</span>':''}`:'Context: <b>Main Dashboard</b>';const mb=$('#aiMute',AI.el);if(mb){mb.innerHTML=AI.muted?I('mute'):I('vol');mb.title=AI.muted?'Unmute voice replies':'Mute voice replies'}}
-function aiRenderMsgs(){if(!AI.el)return;const box=$('#aiMsgs',AI.el);if(!AI.messages.length){box.innerHTML=`<div class="ai-msg a"><b>Mr Nobody AI Assistant</b>\nSpeak or type in English, Urdu, or Roman Urdu. I can save daily reports, calculate follower growth, generate dynamic reports, and open client profiles.<div class="ai-chips"><button type="button" data-aiq="Show me all my clients">All clients</button><button type="button" data-aiq="Generate today's daily report">Today's report</button><button type="button" data-aiq="Which client received the most views this month?">Top views this month</button><button type="button" data-aiq="Generate a weekly report for all clients">Weekly report</button></div></div>`;return}
+/* ================= JARVIS: Personal AI CRM Assistant & Wake-Word System ================= */
+const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1';
+const AI={open:false,el:null,history:[],messages:[],muted:false,busy:false,recording:false,state:'idle',audio:null,recognition:null,wakeOn:false,wakeRec:null,wakePaused:false,activeClient:null};
+const JSTATE_LBL={idle:'Idle',wake:'Wake Word Detected',listening:'Listening',processing:'Processing',executing:'Executing',speaking:'Speaking',completed:'Completed',error:'Error'};
+function jSetState(st,statusText='',pulse=false){
+ AI.state=st;
+ const fab=$('#aiFab');if(fab){fab.dataset.state=st;fab.classList.toggle('wake-on',AI.wakeOn)}
+ if(AI.el){
+  const badge=$('#jState',AI.el);if(badge){badge.dataset.s=st;badge.textContent=JSTATE_LBL[st]||st}
+  const s=$('#aiSt',AI.el);
+  if(!statusText){s.hidden=true;s.innerHTML=''}
+  else{s.hidden=false;s.innerHTML=(pulse?'<span class="ai-pulse"></span>':'<span class="spin" style="width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .7s linear infinite"></span>')+`<span>${esc(statusText)}</span>`}
+ }
+}
+function aiStopAudio(){
+ if(AI.audio){try{AI.audio.pause();AI.audio.currentTime=0}catch(e){}AI.audio=null}
+ if(window.speechSynthesis){try{window.speechSynthesis.cancel()}catch(e){}}
+ if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}
+ if(AI.state==='speaking')jSetState('idle');
+ if(AI.wakeOn&&AI.wakePaused){AI.wakePaused=false;jStartWake(true)}
+}
+function aiUpdateCtxBar(){
+ const fab=$('#aiFab');if(fab)fab.classList.toggle('wake-on',AI.wakeOn);
+ if(!AI.el)return;
+ const nav=currentNavContext(),ac=nav.inProfile?{id:nav.clientId,name:nav.clientName}:AI.activeClient;
+ const b=$('#aiCtxLbl',AI.el);if(b)b.innerHTML=ac?`Active client: <b>${esc(ac.name)}</b>${nav.inProfile?' <span class="pill acc">Open profile</span>':''}`:'Context: <b>Main Dashboard</b>';
+ const mb=$('#aiMute',AI.el);if(mb){mb.innerHTML=AI.muted?I('mute'):I('vol');mb.title=AI.muted?'Unmute JARVIS voice':'Mute JARVIS voice'}
+ const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Wake "Jarvis": ON':'Wake "Jarvis": OFF'}
+ const pb=$('#jProfBtn',AI.el);if(pb){const has=Boolean(localStorage.getItem(JPROF_KEY));pb.textContent=has?'✓ Voice Enrolled':'Enroll My Voice'}
+}
+function aiRenderMsgs(){
+ if(!AI.el)return;const box=$('#aiMsgs',AI.el);
+ if(!AI.messages.length){
+  box.innerHTML=`<div class="ai-msg a"><b>JARVIS</b>\nYes, sir. What can I do for you? Speak or type in English, Urdu, or Roman Urdu — or enable <b>Wake "Jarvis"</b> above to activate me hands-free from anywhere in the CRM.<div class="ai-chips"><button type="button" data-aiq="Show me all my clients">All clients</button><button type="button" data-aiq="Generate today's daily report">Today's report</button><button type="button" data-aiq="Which client received the most views this month?">Top views this month</button><button type="button" data-aiq="Generate a weekly report for all clients">Weekly report</button></div></div>`;
+  return;
+ }
  box.innerHTML=AI.messages.map((m,idx)=>{
   if(m.kind==='err')return`<div class="ai-msg err">${esc(m.text)}</div>`;
   let extra='';
-  if(m.savedRecords&&m.savedRecords.length){extra+=m.savedRecords.map(sr=>{const items=[];if(sr.saved_data&&sr.saved_data.content)Object.entries(sr.saved_data.content).forEach(([k,v])=>items.push(`${k}: ${fmt(v)}`));if(sr.saved_data)for(const k of ['views','reach','new_followers','followers_total','likes','comments','shares','er']){if(sr.saved_data[k]!=null)items.push(`${k.replace('_',' ')}: ${k==='er'?sr.saved_data[k]+'%':fmt(sr.saved_data[k])}`)}return`<div class="ai-card ok"><b>✓ Saved to database · ${esc(sr.client.name)} (${esc(sr.date)})</b><div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div></div>`}).join('')}
+  if(m.savedRecords&&m.savedRecords.length){extra+=m.savedRecords.map(sr=>{const items=[];if(sr.saved_data&&sr.saved_data.content)Object.entries(sr.saved_data.content).forEach(([k,v])=>items.push(`${k}: ${fmt(v)}`));if(sr.saved_data)for(const k of ['views','reach','new_followers','followers_total','likes','comments','shares','er']){if(sr.saved_data[k]!=null)items.push(`${k.replace('_',' ')}: ${k==='er'?sr.saved_data[k]+'%':fmt(sr.saved_data[k])}`)}return`<div class="ai-card ok"><b>✓ Confirmed in database · ${esc(sr.client.name)} (${esc(sr.date)})</b><div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div></div>`}).join('')}
   if(m.report){const r=m.report,items=[];if(r.recorded_content)Object.entries(r.recorded_content).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${fmt(v)}`));if(r.recorded_metrics)Object.entries(r.recorded_metrics).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${k==='avg_engagement_rate'?v+'%':fmt(v)}`));extra+=`<div class="ai-card"><b>Report · ${esc(r.client?r.client.name:'All clients')} (${esc(r.period_label||r.from)})</b>${items.length?`<div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'<span>No recorded data in this period.</span>'}${r.ui_report?`<div style="margin-top:8px"><button type="button" class="btn sm" data-airep="${idx}">Open in Reports</button></div>`:''}</div>`}
   return`<div class="ai-msg ${m.role==='user'?'u':'a'}">${esc(m.text)}${extra}</div>`;
- }).join('');box.scrollTop=box.scrollHeight}
+ }).join('');box.scrollTop=box.scrollHeight;
+}
 async function aiToken(){if(MODE!=='cloud'||!SB)return null;const{data}=await SB.auth.getSession();return data&&data.session&&data.session.access_token||null}
-async function aiSpeak(text){if(AI.muted||!text||MODE!=='cloud'||!(CFG&&CFG.voiceEnabled))return;aiStopAudio();const tok=await aiToken();if(!tok)return;
- try{const r=await fetch('/api/voice-tts',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});if(!r.ok)return;const blob=await r.blob();const u=URL.createObjectURL(blob);const a=new Audio(u);AI.audio=a;if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}a.onended=()=>{URL.revokeObjectURL(u);aiStopAudio()};a.onerror=()=>{URL.revokeObjectURL(u);aiStopAudio()};await a.play().catch(()=>aiStopAudio())}catch(e){aiStopAudio()}}
+function pickJarvisBrowserVoice(){
+ if(!window.speechSynthesis)return null;
+ const vs=window.speechSynthesis.getVoices()||[];
+ return vs.find(v=>/google uk english male|microsoft george|daniel|arthur/i.test(v.name))
+  ||vs.find(v=>/^en-GB/i.test(v.lang))
+  ||vs.find(v=>/^en/i.test(v.lang))
+  ||vs[0]||null;
+}
+function jSpeakBrowser(text,onDone){
+ if(!window.speechSynthesis){onDone&&onDone();return}
+ try{
+  window.speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  const v=pickJarvisBrowserVoice();if(v)u.voice=v;
+  u.lang=(v&&v.lang)||'en-GB';u.rate=1.0;u.pitch=0.92;
+  if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
+  jSetState('speaking','JARVIS is speaking…',false);
+  u.onend=()=>{if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');onDone&&onDone()};
+  u.onerror=()=>{if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');onDone&&onDone()};
+  window.speechSynthesis.speak(u);
+ }catch(e){jSetState('idle');onDone&&onDone()}
+}
+async function aiSpeak(text,onDone){
+ if(AI.muted||!text){onDone&&onDone();return}
+ aiStopAudio();
+ if(AI.wakeOn&&AI.wakeRec){AI.wakePaused=true;try{AI.wakeRec.stop()}catch(e){}}
+ const finish=()=>{if(AI.wakeOn&&AI.wakePaused&&!AI.recording){AI.wakePaused=false;jStartWake(true)}onDone&&onDone()};
+ // Use custom cloned voice endpoint if configured (Fish Audio); otherwise use instant British male browser voice
+ if(MODE==='cloud'&&CFG&&CFG.customVoiceReady){
+  try{
+   const tok=await aiToken();
+   if(tok){
+    const r=await fetch('/api/jarvis-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
+    if(r.ok&&r.status===200){
+     const blob=await r.blob();const u=URL.createObjectURL(blob);const a=new Audio(u);AI.audio=a;
+     if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
+     jSetState('speaking','JARVIS is speaking…',false);
+     a.onended=()=>{URL.revokeObjectURL(u);AI.audio=null;if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}jSetState('idle');finish()};
+     a.onerror=()=>{URL.revokeObjectURL(u);AI.audio=null;jSpeakBrowser(text,finish)};
+     await a.play();return;
+    }
+   }
+  }catch(e){}
+ }
+ jSpeakBrowser(text,finish);
+}
 async function aiSend(text){
  text=String(text||'').trim();if(!text||AI.busy)return;
- AI.busy=true;AI.messages.push({role:'user',text});aiRenderMsgs();aiSetStatus('Thinking and checking CRM data…',false);
+ AI.busy=true;AI.messages.push({role:'user',text});aiRenderMsgs();
+ jSetState('processing','JARVIS is processing your request…',false);
  try{
-  if(MODE!=='cloud'){AI.messages.push({kind:'err',text:'AI Assistant requires cloud mode (Supabase + GEMINI_API_KEY configured in Vercel). Connect your database and add GEMINI_API_KEY in Vercel Environment Variables to use live AI control.'});aiRenderMsgs();return}
-  const tok=await aiToken();if(!tok)throw new Error('Your session has expired. Please sign in again.');
+  if(MODE!=='cloud'){
+   jSetState('error');
+   AI.messages.push({kind:'err',text:'JARVIS requires cloud mode connected to Supabase.'});aiRenderMsgs();return;
+  }
+  const tok=await aiToken();if(!tok)throw new Error('Your session has expired, sir. Please sign in again.');
   const nav=currentNavContext();
   const activeClientId=nav.inProfile?nav.clientId:(AI.activeClient?AI.activeClient.id:'');
   const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
+  jSetState('executing','JARVIS is executing CRM operations…',false);
   const r=await fetch('/api/ai-chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({message:text,history:AI.history.slice(-12),context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})});
   let j={};try{j=await r.json()}catch(e){}
-  if(!r.ok)throw new Error(j.error||`AI request failed (${r.status})`);
+  if(!r.ok)throw new Error(j.error||`JARVIS request failed (HTTP ${r.status})`);
   AI.history.push({role:'user',text},{role:'model',text:j.reply||''});
   if(j.activeClient&&j.activeClient.id)AI.activeClient=j.activeClient;
-  AI.messages.push({role:'model',text:j.reply||'Done.',savedRecords:j.savedRecords||[],report:j.report||null});
+  AI.messages.push({role:'model',text:j.reply||'Done, sir.',savedRecords:j.savedRecords||[],report:j.report||null});
   aiRenderMsgs();aiUpdateCtxBar();
   if(j.mutating){try{await loadCloud()}catch(e){}refresh()}
-  if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('Opened '+(act.client_name||'client profile'),'ok')}}}
-  aiSetStatus('');
+  if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
+  jSetState('completed');
+  setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1400);
   if(j.spokenReply)aiSpeak(j.spokenReply);
- }catch(e){AI.messages.push({kind:'err',text:e.message||'Could not reach the AI assistant.'});aiRenderMsgs();aiSetStatus('')}
- finally{AI.busy=false;aiSetStatus('')}
+ }catch(e){
+  jSetState('error');
+  AI.messages.push({kind:'err',text:e.message||'JARVIS encountered an error.'});aiRenderMsgs();
+ }finally{AI.busy=false}
 }
-async function aiToggleMic(){
+function jListenCommand(){
  if(AI.busy)return;
- const micBtn=AI.el&&$('#aiMic',AI.el);
- if(AI.recording){
-  AI.recording=false;if(micBtn)micBtn.classList.remove('rec');
-  if(AI.mediaRec&&AI.mediaRec.state!=='inactive'){try{AI.mediaRec.stop()}catch(e){}}
-  if(AI.recognition){try{AI.recognition.stop()}catch(e){}}
-  return;
- }
- aiStopAudio();
- const useServerSTT=MODE==='cloud'&&CFG&&CFG.sttEnabled&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&typeof MediaRecorder!=='undefined';
- if(useServerSTT){
-  try{
-   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-   const mime=MediaRecorder.isTypeSupported('audio/webm')?'audio/webm':'audio/mp4';
-   const rec=new MediaRecorder(stream,{mimeType:mime});const chunks=[];
-   AI.mediaRec=rec;AI.recording=true;if(micBtn)micBtn.classList.add('rec');aiSetStatus('Listening… tap mic again to send',true);
-   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
-   rec.onstop=async()=>{
-    stream.getTracks().forEach(t=>t.stop());AI.mediaRec=null;AI.recording=false;if(micBtn)micBtn.classList.remove('rec');
-    if(!chunks.length){aiSetStatus('');return}
-    aiSetStatus('Transcribing voice…',false);
-    try{
-     const blob=new Blob(chunks,{type:mime});
-     const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||'').split(',')[1]||'');fr.onerror=rej;fr.readAsDataURL(blob)});
-     const tok=await aiToken();if(!tok)throw new Error('Sign in again to use voice.');
-     const r=await fetch('/api/voice-stt',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime})});
-     const j=await r.json().catch(()=>({}));
-     if(!r.ok)throw new Error(j.error||'Voice transcription failed.');
-     if(!j.text){aiSetStatus('');toast('No speech detected. Try speaking again.');return}
-     aiSetStatus('');aiSend(j.text);
-    }catch(err){aiSetStatus('');AI.messages.push({kind:'err',text:err.message});aiRenderMsgs()}
-   };
-   rec.start();return;
-  }catch(e){AI.recording=false;if(micBtn)micBtn.classList.remove('rec');aiSetStatus('');toast('Microphone permission denied or unavailable. You can type your command below.','bad');return}
- }
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){toast('Voice recognition is not supported in this browser. Type your command instead.','bad');return}
+ if(!SR){toast('Voice input is not supported in this browser. Please type your command.','bad');return}
+ aiStopAudio();
+ if(AI.wakeOn&&AI.wakeRec){AI.wakePaused=true;try{AI.wakeRec.stop()}catch(e){}}
+ const micBtn=AI.el&&$('#aiMic',AI.el);
  try{
   const rec=new SR();rec.lang='en-US';rec.interimResults=false;rec.maxAlternatives=1;
-  AI.recognition=rec;AI.recording=true;if(micBtn)micBtn.classList.add('rec');aiSetStatus('Listening… speak now',true);
-  rec.onresult=e=>{const t=e.results&&e.results[0]&&e.results[0][0]?e.results[0][0].transcript:'';AI.recording=false;if(micBtn)micBtn.classList.remove('rec');aiSetStatus('');if(t)aiSend(t)};
-  rec.onerror=e=>{AI.recording=false;if(micBtn)micBtn.classList.remove('rec');aiSetStatus('');toast('Voice input error: '+(e.error||'failed')+'. Type your command instead.','bad')};
-  rec.onend=()=>{AI.recording=false;if(micBtn)micBtn.classList.remove('rec');if(!AI.busy)aiSetStatus('')};
+  AI.recognition=rec;AI.recording=true;if(micBtn)micBtn.classList.add('rec');
+  jSetState('listening','Listening for your command, sir…',true);
+  rec.onresult=e=>{
+   const t=e.results&&e.results[0]&&e.results[0][0]?e.results[0][0].transcript:'';
+   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
+   if(t)aiSend(t);else jSetState('idle');
+  };
+  rec.onerror=e=>{
+   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
+   jSetState('error');
+   if(e.error!=='aborted'&&e.error!=='no-speech')toast('Microphone error: '+e.error,'bad');
+   if(AI.wakeOn&&AI.wakePaused){AI.wakePaused=false;jStartWake(true)}
+  };
+  rec.onend=()=>{
+   AI.recording=false;if(micBtn)micBtn.classList.remove('rec');AI.recognition=null;
+   if(!AI.busy&&AI.state==='listening')jSetState('idle');
+   if(AI.wakeOn&&AI.wakePaused&&!AI.busy){AI.wakePaused=false;jStartWake(true)}
+  };
   rec.start();
- }catch(e){AI.recording=false;if(micBtn)micBtn.classList.remove('rec');aiSetStatus('');toast('Could not start microphone.','bad')}
+ }catch(e){AI.recording=false;if(micBtn)micBtn.classList.remove('rec');jSetState('error');toast('Could not start microphone.','bad')}
+}
+function aiToggleMic(){
+ if(AI.recording){
+  AI.recording=false;
+  const micBtn=AI.el&&$('#aiMic',AI.el);if(micBtn)micBtn.classList.remove('rec');
+  if(AI.recognition){try{AI.recognition.stop()}catch(e){}AI.recognition=null}
+  jSetState('idle');return;
+ }
+ jListenCommand();
+}
+/* ---- Local background wake-word detection ("Jarvis") — zero audio uploaded while idle ---- */
+function jStartWake(silent=false){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){if(!silent)toast('Continuous wake-word listening is not supported in this browser. Tap the JARVIS button instead.','bad');AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);aiUpdateCtxBar();return}
+ if(AI.wakeRec){try{AI.wakeRec.stop()}catch(e){}AI.wakeRec=null}
+ try{
+  const rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-US';
+  AI.wakeRec=rec;AI.wakeOn=true;localStorage.setItem(JWAKE_KEY,'1');aiUpdateCtxBar();
+  rec.onresult=e=>{
+   if(AI.busy||AI.recording||AI.wakePaused)return;
+   let transcript='';
+   for(let i=e.resultIndex;i<e.results.length;i++)transcript+=' '+e.results[i][0].transcript;
+   const m=transcript.match(/\b(jarvis|jarvish|jarves)\b([\s\S]*)$/i);
+   if(!m)return;
+   const trailing=String(m[2]||'').replace(/^[,.\s]+/,'').trim();
+   const isFinal=e.results[e.results.length-1]&&e.results[e.results.length-1].isFinal;
+   if(trailing&&!isFinal&&trailing.length<8)return;
+   AI.wakePaused=true;try{rec.stop()}catch(x){}
+   jSetState('wake','Wake word "Jarvis" detected',true);
+   if(!AI.open)openAI();
+   if(trailing&&trailing.length>=3){
+    aiSend(trailing);
+   }else{
+    AI.messages.push({role:'model',text:'Yes, sir. What can I do for you?'});aiRenderMsgs();
+    aiSpeak('Yes, sir. What can I do for you?',()=>{setTimeout(()=>jListenCommand(),120)});
+   }
+  };
+  rec.onerror=e=>{
+   if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+    AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);AI.wakeRec=null;aiUpdateCtxBar();
+    if(!silent)toast('Microphone permission denied. Enable mic access to use "Jarvis" wake word.','bad');
+   }
+  };
+  rec.onend=()=>{
+   if(AI.wakeOn&&!AI.wakePaused&&!AI.recording&&SES&&SES.role==='admin'){
+    setTimeout(()=>{if(AI.wakeOn&&!AI.wakePaused&&!AI.recording)jStartWake(true)},450);
+   }
+  };
+  rec.start();
+  if(!silent)toast('JARVIS wake word active — say "Jarvis" anytime while this tab is open','ok');
+ }catch(e){AI.wakeOn=false;aiUpdateCtxBar();if(!silent)toast('Could not start wake-word listener.','bad')}
+}
+function jStopWake(silent=false){
+ AI.wakeOn=false;AI.wakePaused=false;localStorage.removeItem(JWAKE_KEY);
+ if(AI.wakeRec){try{AI.wakeRec.stop()}catch(e){}AI.wakeRec=null}
+ aiUpdateCtxBar();if(!silent)toast('Wake-word listening turned off');
+}
+async function jEnrollVoice(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Microphone API unavailable for voice enrollment.','bad');return}
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const src=ac.createMediaStreamSource(stream),an=ac.createAnalyser();an.fftSize=1024;src.connect(an);
+  const buf=new Float32Array(an.frequencyBinCount);let sum=0,cnt=0;
+  toast('Speak "Jarvis, check my daily report" for 3 seconds…');
+  await new Promise(res=>{
+   const iv=setInterval(()=>{an.getFloatFrequencyData(buf);let peak=-200,pi=0;for(let i=4;i<80;i++)if(buf[i]>peak){peak=buf[i];pi=i}if(peak>-75){sum+=pi;cnt++}},100);
+   setTimeout(()=>{clearInterval(iv);res()},3000);
+  });
+  stream.getTracks().forEach(t=>t.stop());ac.close().catch(()=>{});
+  if(!cnt){toast('No voice detected during enrollment. Try again.','bad');return}
+  localStorage.setItem(JPROF_KEY,JSON.stringify({avgBin:+(sum/cnt).toFixed(2),enrolledAt:Date.now()}));
+  aiUpdateCtxBar();
+  toast('Voice profile saved locally (preference only — CRM auth still protects all actions).','ok');
+ }catch(e){toast('Microphone permission is required to enroll your voice.','bad')}
 }
 function openAI(){
  if(AI.open&&AI.el){aiUpdateCtxBar();return}
  const ov=document.createElement('div');ov.className='ai-ov';
- ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="AI Voice Assistant">
-  <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>AI Voice Assistant</b><small>Gemini AI · ElevenLabs Voice · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
-  <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.aiEnabled?'<span class="pill ok">AI Ready</span>':'<span class="pill warn">Setup needed</span>'}</div>
+ ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
+  <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
+  <div class="j-wakebar"><button type="button" id="jWakeBtn">Wake "Jarvis": OFF</button><button type="button" id="jProfBtn">Enroll My Voice</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
   <div class="ai-msgs" id="aiMsgs"></div>
   <div class="ai-status" id="aiSt" hidden></div>
-  <form class="ai-bar" id="aiForm" novalidate><button type="button" class="ai-mic" id="aiMic" aria-label="Speak command" title="Speak command">${I('mic')}</button><input id="aiIn" placeholder="Speak or type a command (English / Roman Urdu)…" autocomplete="off"><button type="submit" class="ai-send" aria-label="Send">${I('send')}</button></form>
+  <form class="ai-bar" id="aiForm" novalidate><button type="button" class="ai-mic" id="aiMic" aria-label="Speak command to JARVIS" title="Speak command">${I('mic')}</button><input id="aiIn" placeholder="Command JARVIS (English / Urdu / Roman Urdu)…" autocomplete="off"><button type="submit" class="ai-send" aria-label="Send">${I('send')}</button></form>
  </div>`;
  document.body.appendChild(ov);AI.el=ov;AI.open=true;
  requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('in')));
@@ -1530,8 +1694,10 @@ function openAI(){
  $('#aiX',ov).onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close()});
  $('#aiStop',ov).onclick=aiStopAudio;
  $('#aiMute',ov).onclick=()=>{AI.muted=!AI.muted;if(AI.muted)aiStopAudio();aiUpdateCtxBar()};
- $('#aiClr',ov).onclick=()=>{AI.history=[];AI.messages=[];AI.activeClient=null;aiStopAudio();aiUpdateCtxBar();aiRenderMsgs()};
+ $('#aiClr',ov).onclick=()=>{AI.history=[];AI.messages=[];AI.activeClient=null;aiStopAudio();jSetState('idle');aiUpdateCtxBar();aiRenderMsgs()};
  $('#aiMic',ov).onclick=aiToggleMic;
+ $('#jWakeBtn',ov).onclick=()=>{if(AI.wakeOn)jStopWake();else jStartWake()};
+ $('#jProfBtn',ov).onclick=jEnrollVoice;
  $('#aiForm',ov).onsubmit=e=>{e.preventDefault();const inp=$('#aiIn',ov),v=inp.value.trim();if(!v)return;inp.value='';aiSend(v)};
  $('#aiMsgs',ov).addEventListener('click',e=>{
   const q=e.target.closest('[data-aiq]');if(q){aiSend(q.dataset.aiq);return}
@@ -1542,6 +1708,7 @@ function openAI(){
  });
  setTimeout(()=>{const i=$('#aiIn',ov);i&&i.focus()},120);
 }
+if(window.speechSynthesis&&window.speechSynthesis.onvoiceschanged!==undefined){window.speechSynthesis.onvoiceschanged=()=>pickJarvisBrowserVoice()}
 
 const ACT={
  addAct:d=>{const nav=currentNavContext();const cid=d.client||(nav.inProfile?nav.clientId:'');const plat=d.platform||(nav.inProfile?nav.platform:'');mActivity(null,{client:cid,platform:plat,fromProfile:Boolean(cid)})},editAct:d=>mActivity(S.acts.find(a=>a.id===d.id)),delAct:d=>delAct(d.id),
@@ -1562,7 +1729,7 @@ const ACT={
  pPDF:(d,b)=>runExport(b,()=>portalReport('pdf')),pXLS:(d,b)=>runExport(b,()=>portalReport('xls')),pDetail:d=>pDetail(d.p),shareRep:()=>{if(UI.lastRep&&UI.lastRep.kind==='cmr')mShareReport(UI.lastRep)},pView:()=>pView(),
  proof:async d=>{const a=S.acts.find(x=>x.id===d.id);if(a)await getProof(a);if(a&&a.proof)modal({title:'Media proof',wide:true,body:`<img src="${a.proof}" alt="Proof" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">`,foot:`<button class="btn pri" data-x>Close</button>`})},
  forgot:()=>mForgot(),pName:()=>mName(),pCrmName:()=>mCrmName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),install:()=>mInstall(),
- logout:async()=>{flushLogs();if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
+ logout:async()=>{flushLogs();jStopWake(true);if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
  resetDemo:async()=>{if(!await confirmBox('Replace all data in this browser with fresh demo data? Everything you added will be removed.',{ok:'Reset demo data'}))return;S=seed();save();applyBranding();UI.lastRep=null;toast('Demo data restored','ok');render()}};
 async function runExport(btn,fn){if(btn.disabled)return;const h=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Preparing…';try{await fn()}catch(e){console.error(e);toast('Export failed: '+e.message,'bad')}finally{btn.disabled=false;btn.innerHTML=h}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b){const fn=ACT[b.dataset.act];if(fn){if(b.tagName==='A'&&b.dataset.act!=='histClient')e.preventDefault();closeDD();fn(b.dataset,b,e)}return}if(!e.target.closest('.prof'))closeDD()});
@@ -1584,7 +1751,7 @@ document.addEventListener('submit',e=>{if(e.target.id!=='rf')return;e.preventDef
 /* ================= boot ================= */
 function boot(){
  if(!SES){showLogin();return}
- if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;render();setTimeout(()=>lib('jspdf').catch(()=>{}),3000)}
+ if(SES.role==='admin'){showAdmin();if(!location.hash)history.replaceState(null,'','#overview');$('#view').innerHTML=`<div class="stats">${'<div class="sk" style="height:96px"></div>'.repeat(8)}</div><div class="two" style="margin-top:18px"><div class="sk" style="height:320px"></div><div class="sk" style="height:320px"></div></div>`;render();if(localStorage.getItem(JWAKE_KEY)==='1')setTimeout(()=>jStartWake(true),900);setTimeout(()=>lib('jspdf').catch(()=>{}),3000)}
  else render();
 }
 async function start(){

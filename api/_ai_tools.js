@@ -793,7 +793,6 @@ const TOOL_DECLARATIONS = [
   {
     name: 'get_clients',
     description: 'List all clients in the CRM with their IDs, names, companies, and enabled social media platforms.',
-    parameters: { type: 'OBJECT', properties: {} },
   },
   {
     name: 'get_client_by_name',
