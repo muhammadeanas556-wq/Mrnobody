@@ -208,6 +208,89 @@ async function tryFastCrmPath(message, ctx) {
     };
   }
 
+  // 0.5) Direct follower / subscriber count lookup (ZERO Gemini calls — <100ms!)
+  // Handles: "How many followers does Mentors Global Institution have?", "Mentors Global followers", "total subscribers of X"
+  const folMatch = q.match(/(?:how many\s+(?:total\s+)?(?:followers?|subscribers?)\s+(?:does|do|has|have)\s+(.+?)(?:\s+have)?$)|(?:(?:total\s+)?(?:followers?|subscribers?)\s+(?:of|for)\s+(.+?)$)|(?:^(.+?)\s+(?:total\s+)?(?:followers?|subscribers?)(?:\s+count)?$)/i);
+  if (folMatch && !/\b(gain|gained|new|today|this week|this month|yesterday|last)\b/i.test(q)) {
+    const rawName = (folMatch[1] || folMatch[2] || folMatch[3] || '').replace(/^(jarvis[\s,]*|tell me (the )?|what is (the )?|check (the )?|show (me )?(the )?)/i, '').replace(/['’]s$/i, '').trim();
+    const useActive = !rawName || /^(this client|this profile|they|it)$/i.test(rawName);
+    const prof = await executeTool('get_client_profile', useActive ? { client_id: ctx.activeClientId } : { client_name: rawName }, ctx);
+    if (prof.ambiguous) {
+      return {
+        reply: `Sir, multiple clients match "${rawName}": ${prof.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
+        toolCalls: [{ name: 'get_client_profile', ok: true }],
+      };
+    }
+    const entries = Object.entries(prof.latest_followers_by_platform || {});
+    if (!entries.length) {
+      return {
+        reply: `Sir, ${prof.client.name} does not have any recorded follower count in the CRM yet (platforms: ${prof.client.platforms.join(', ') || 'none'}). Live Facebook/Instagram Graph API sync is not connected, so counts come from recorded Performance / Daily Report entries.`,
+        toolCalls: [{ name: 'get_client_profile', ok: true }],
+        activeClient: { id: prof.client.id, name: prof.client.name },
+      };
+    }
+    const total = entries.reduce((s, [, v]) => s + Number(v.followers_total || 0), 0);
+    const breakdown = entries.map(([p, v]) => `${p}: ${Number(v.followers_total).toLocaleString('en-US')} (as of ${v.as_of})`).join(', ');
+    const reply = entries.length > 1
+      ? `${prof.client.name} has ${total.toLocaleString('en-US')} total recorded followers across ${entries.length} platforms, Sir — ${breakdown}.`
+      : `${prof.client.name} has ${total.toLocaleString('en-US')} recorded followers on ${entries[0][0]} (last updated ${entries[0][1].as_of}), Sir.`;
+    return {
+      reply,
+      toolCalls: [{ name: 'get_client_profile', ok: true }],
+      activeClient: { id: prof.client.id, name: prof.client.name },
+    };
+  }
+
+  // 0.6) Direct client navigation: "open <client> profile" / "open <client>"
+  const navMatch = q.match(/^(?:jarvis[\s,]*)?open\s+(.+?)(?:'s)?(?:\s+profile)?$/i);
+  if (navMatch && !/\b(report|daily|task|dashboard|settings)\b/i.test(navMatch[1])) {
+    const navRes = await executeTool('navigate_to_client', { client_name: navMatch[1].trim() }, ctx);
+    if (navRes.ambiguous) {
+      return {
+        reply: `Sir, multiple clients match "${navMatch[1].trim()}": ${navRes.matches.map(m => m.name).join(', ')}. Which one should I open?`,
+        toolCalls: [{ name: 'navigate_to_client', ok: true }],
+      };
+    }
+    return {
+      reply: `Certainly, Sir. Opening ${navRes.client.name}'s profile.`,
+      toolCalls: [{ name: 'navigate_to_client', ok: true }],
+      uiActions: navRes.ui_action ? [navRes.ui_action] : [],
+      activeClient: navRes.client,
+    };
+  }
+
+  // 0.7) Direct customer/client search: "find client <name>" / "search for <name>"
+  const findMatch = q.match(/^(?:jarvis[\s,]*)?(?:find|search(?:\s+for)?)\s+(?:client|customer)?\s*(.+)$/i);
+  if (findMatch && findMatch[1].trim().length >= 2) {
+    const found = await executeTool('get_client_by_name', { name: findMatch[1].trim() }, ctx);
+    if (found.found) {
+      return {
+        reply: `Found ${found.client.name}, Sir. Platforms: ${found.client.platforms.join(', ') || 'none'}.`,
+        toolCalls: [{ name: 'get_client_by_name', ok: true }],
+        activeClient: found.client,
+      };
+    }
+    if (found.ambiguous) {
+      return {
+        reply: `Multiple clients match "${findMatch[1].trim()}", Sir: ${found.matches.map(m => m.name).join(', ')}.`,
+        toolCalls: [{ name: 'get_client_by_name', ok: true }],
+      };
+    }
+    return {
+      reply: `No client matching "${findMatch[1].trim()}" was found in your CRM, Sir.`,
+      toolCalls: [{ name: 'get_client_by_name', ok: true }],
+    };
+  }
+
+  // 0.8) Direct honest response for non-configured e-commerce modules (orders / Gmail extraction / OCR / tracking)
+  if (/\b(orders?|gmail\s+order|order\s+extraction|tracking\s+follow|awaiting\s+confirmation|pending\s+confirmation)\b/i.test(q)) {
+    const h = await executeTool('get_crm_health', {}, ctx);
+    return {
+      reply: `Sir, this Mr Nobody Media CRM is a Social Media Management CRM (${h.clients_total} clients, ${h.today_daily_activities} daily activities today, ${h.pending_tasks_count} pending tasks). E-commerce orders, Gmail order extraction, OCR, and shipping tracking modules are not configured in this Supabase database.`,
+      toolCalls: [{ name: 'get_crm_health', ok: true }],
+    };
+  }
+
   // 1) Direct task creation: "create task <title>" or "add task <title>"
   const taskMatch = message.trim().match(/^(?:jarvis[\s,]*)?(?:create|add)\s+(?:a\s+)?task\s+(?:to\s+)?(.{2,180})$/i);
   if (taskMatch) {

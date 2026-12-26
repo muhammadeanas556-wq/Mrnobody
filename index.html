@@ -1554,7 +1554,8 @@ function aiUpdateCtxBar(){
  const nav=currentNavContext(),ac=nav.inProfile?{id:nav.clientId,name:nav.clientName}:AI.activeClient;
  const b=$('#aiCtxLbl',AI.el);if(b)b.innerHTML=ac?`Active client: <b>${esc(ac.name)}</b>${nav.inProfile?' <span class="pill acc">Open profile</span>':''}`:'Context: <b>Main Dashboard</b>';
  const mb=$('#aiMute',AI.el);if(mb){mb.innerHTML=AI.muted?I('mute'):I('vol');mb.title=AI.muted?'Unmute JARVIS voice':'Mute JARVIS voice'}
- const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Voice Mode: ON':'Voice Mode: OFF'}
+ const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Voice: ON':'Enable Voice'}
+ const rb=$('#jRetryMic',AI.el);if(rb){rb.hidden=!(AI.diag.perm==='denied'||AI.diag.mic==='interrupted'||AI.state==='interrupted')}
  const sb=$('#jSensBtn',AI.el);if(sb){sb.textContent='Sens: '+(AI.sensitivity==='strict'?'Strict':'Normal')}
  const db=$('#jDiagBtn',AI.el);if(db){db.classList.toggle('on',AI.showDiag)}
 }
@@ -1931,33 +1932,53 @@ function jStartEngine(mode){
   jSetState('error');
  }
 }
+function jEnvInfo(){
+ const ua=navigator.userAgent||'';
+ const isIOS=/iPhone|iPad|iPod/i.test(ua);
+ const isStandalone=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+ const hasSR=Boolean(window.SpeechRecognition||window.webkitSpeechRecognition);
+ const hasMic=Boolean(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+ return{isIOS,isStandalone,hasSR,hasMic,https:location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1'};
+}
 function jReleaseMicStream(){
- if(AI.micStream){try{AI.micStream.getTracks().forEach(t=>t.stop())}catch(e){}AI.micStream=null}
+ if(AI.micStream){try{AI.micStream.getTracks().forEach(t=>{t.onended=null;t.stop()})}catch(e){}AI.micStream=null}
 }
 async function jEnableVoiceMode(silent=false){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){if(!silent)toast('Voice recognition is not supported in this browser. Type commands below.','bad');return}
- // Reuse active MediaStream if already granted — NEVER re-prompt microphone permission!
+ const env=jEnvInfo();
+ if(!env.https){if(!silent)toast('Microphone requires HTTPS. Open your deployed Vercel HTTPS URL.','bad');return}
+ if(!env.hasSR){
+  AI.diag.lastRec='unsupported';AI.diag.mic='unavailable';jRenderDiag();
+  if(!silent)toast(env.isIOS&&env.isStandalone?'iOS Home Screen web apps may restrict speech recognition — you can type commands below and JARVIS will still speak replies aloud.':'Voice recognition is not supported in this browser. Type commands below.','bad');
+  return;
+ }
  const streamAlive=AI.micStream&&AI.micStream.getAudioTracks().some(t=>t.readyState==='live');
  if(!streamAlive){
   let permState='prompt';
   try{if(navigator.permissions&&navigator.permissions.query){const p=await navigator.permissions.query({name:'microphone'});permState=p.state;AI.diag.perm=p.state}}catch(e){}
   if(silent&&permState!=='granted'){jLog('Skipped auto-mic (permission not pre-granted)');return}
-  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
-   jSetState('requesting_permission','Requesting microphone permission…',false);
+  if(env.hasMic){
+   jSetState('requesting_permission','Allow microphone access so JARVIS can hear your commands…',false);
    try{
-    // Keep the MediaStream alive while Voice Mode is ON so browsers do not re-prompt per turn
     AI.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     AI.diag.perm='granted';
+    // Detect if iOS/OS suspends or interrupts the microphone session (e.g. phone call or screen lock)
+    AI.micStream.getAudioTracks().forEach(tr=>{
+     tr.onended=()=>{
+      jLog('Mic track interrupted by OS');
+      AI.diag.mic='interrupted';
+      if(AI.wakeOn){jStopRec();jSetState('interrupted','Microphone paused by device — tap Retry Mic to resume',false);aiUpdateCtxBar()}
+     };
+    });
    }catch(e){
-    AI.diag.perm='denied';jSetState('error');
-    if(!silent)toast('Microphone permission denied.','bad');return;
+    AI.diag.perm='denied';AI.diag.mic='denied';jSetState('error');aiUpdateCtxBar();
+    if(!silent)toast(env.isIOS?'Microphone access denied. On iPhone, allow mic in Safari Website Settings (aA → Website Settings → Microphone) and tap Retry Mic.':'Microphone permission denied. Allow mic in browser settings and tap Retry Mic.','bad');
+    return;
    }
   }
  }
  AI.wakeOn=true;AI.errStreak=0;localStorage.setItem(JWAKE_KEY,'1');
  aiUpdateCtxBar();jStartEngine('wake_listening');
- if(!silent)toast('JARVIS Voice Mode active — say "Jarvis" anytime while this tab is open','ok');
+ if(!silent)toast('JARVIS Voice Mode active — say "Jarvis" while this screen is open','ok');
 }
 function jStopWake(silent=false){
  AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);
@@ -1976,7 +1997,7 @@ function openAI(){
  const ov=document.createElement('div');ov.className='ai-ov';
  ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
   <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
-  <div class="j-wakebar"><button type="button" id="jWakeBtn">Voice Mode: OFF</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="j-wakebar"><button type="button" id="jWakeBtn">Enable Voice</button><button type="button" id="jRetryMic" hidden>Retry Mic</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
   <div class="j-diag" id="jDiag" hidden></div>
   <div class="j-diag" id="jTasks" hidden></div>
   <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
@@ -1994,6 +2015,7 @@ function openAI(){
  $('#aiClr',ov).onclick=()=>{if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}AI.history=[];AI.messages=[];AI.activeClient=null;aiStopAudio(false);if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');aiUpdateCtxBar();aiRenderMsgs()};
  $('#aiMic',ov).onclick=()=>{jUnlockAudio();aiToggleMic()};
  $('#jWakeBtn',ov).onclick=()=>{jUnlockAudio();if(AI.wakeOn)jStopWake();else jEnableVoiceMode()};
+ $('#jRetryMic',ov).onclick=()=>{jUnlockAudio();jReleaseMicStream();jEnableVoiceMode()};
  $('#jTestVoice',ov).onclick=()=>{jUnlockAudio();AI.muted=false;aiUpdateCtxBar();aiSpeak('Systems online, Sir. JARVIS voice output is working properly.',()=>jSetState('idle'))};
  $('#jTasksBtn',ov).onclick=()=>{AI.showTasks=!AI.showTasks;$('#jTasksBtn',ov).classList.toggle('on',AI.showTasks);jRenderTasks();if(AI.showTasks)jLoadServerTasks()};
  $('#jSensBtn',ov).onclick=()=>{AI.sensitivity=AI.sensitivity==='strict'?'normal':'strict';localStorage.setItem(JSENS_KEY,AI.sensitivity);aiUpdateCtxBar();jRenderDiag()};

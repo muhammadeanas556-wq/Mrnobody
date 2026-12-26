@@ -197,13 +197,24 @@ async function resolveClient(token, clientId, clientName) {
   if (partial.length > 1) {
     return { client: null, ambiguous: true, matches: partial.map(c => ({ id: c.id, name: c.name, company: c.company || '', platforms: c.platforms })) };
   }
-  // Token-overlap fallback
-  const words = q.split(/\s+/).filter(w => w.length >= 2);
+  // Token-overlap scoring fallback (e.g. "Mentors Global Institution" -> "Mentors Global Institute")
+  const words = q.split(/\s+/).filter(w => w.length >= 2 && !['the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'account'].includes(w));
   if (words.length) {
-    const scored = all.filter(c => words.some(w => (c.name + ' ' + (c.company || '')).toLowerCase().includes(w)));
-    if (scored.length === 1) return { client: scored[0], ambiguous: false, matches: scored };
+    const scored = all.map(c => {
+      const hay = (c.name + ' ' + (c.company || '')).toLowerCase();
+      let score = 0;
+      for (const w of words) {
+        if (hay.includes(w)) score += 2;
+        else if (w.length >= 5 && hay.includes(w.slice(0, 5))) score += 1; // handles Institution vs Institute
+      }
+      return { c, score };
+    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
+    if (scored.length === 1) return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+    if (scored.length > 1 && scored[0].score > scored[1].score) {
+      return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+    }
     if (scored.length > 1) {
-      return { client: null, ambiguous: true, matches: scored.map(c => ({ id: c.id, name: c.name, company: c.company || '', platforms: c.platforms })) };
+      return { client: null, ambiguous: true, matches: scored.map(x => ({ id: x.c.id, name: x.c.name, company: x.c.company || '', platforms: x.c.platforms })) };
     }
   }
   return { client: null, ambiguous: false, matches: [] };
