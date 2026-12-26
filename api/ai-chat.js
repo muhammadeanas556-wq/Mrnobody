@@ -67,7 +67,7 @@ function buildSystemInstruction(ctx) {
     activeClientLine,
     '',
     'CORE RULES:',
-    '1. Understand English, Urdu, and Roman Urdu. Reply concisely in the user\'s language.',
+    '1. Understand English, Urdu, Roman Urdu, and mixed English-Urdu code-switching seamlessly. IMPORTANT: ALWAYS give your written and spoken responses strictly in clear, professional ENGLISH — never reply in Urdu even if the user spoke Urdu or Roman Urdu.',
     '2. NEVER invent or estimate any statistics, client names, or task outcomes. Always call authorized CRM tools.',
     '3. DYNAMIC REPORTING: ONLY mention metrics that actually exist in the tool output. Never mention unrecorded Reach, Views, Likes, Comments, Shares, or ER.',
     '4. FOLLOWER GROWTH: Never confuse total followers (followers_total) with new followers gained (new_followers). Handle decreases accurately.',
@@ -242,9 +242,9 @@ async function findClientInSentence(message, ctx) {
 }
 
 function parseQtyWord(text) {
-  const m = String(text || '').match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an)\s+(?:new\s+)?(reel|reels|post|posts|image\s+post|carousel|carousels|story|stories|short|shorts|video|videos|live|lives)\b/i);
+  const m = String(text || '').match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|ek|aik|do|teen|char|paanch)\s+(?:new\s+|instagram\s+|facebook\s+|tiktok\s+|youtube\s+)?(reel|reels|post|posts|image\s+post|carousel|carousels|story|stories|short|shorts|video|videos|live|lives)\b/i);
   if (!m) return null;
-  const map = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const map = { a: 1, an: 1, one: 1, ek: 1, aik: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, five: 5, paanch: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
   const qty = map[m[1].toLowerCase()] || Number(m[1]);
   const rawType = m[2].toLowerCase();
   const type = rawType.startsWith('reel') ? 'reel'
@@ -497,11 +497,11 @@ async function tryFastCrmPath(message, ctx) {
     };
   }
 
-  // 1) Direct daily activity creation (natural phrasing anywhere in the sentence!)
+  // 1) Direct daily activity creation (English + Roman Urdu natural phrasing anywhere in the sentence!)
   // Matches: "I published a post today. Add one post to Mentors Global Institution's daily activity."
-  //          "Save 1 reel for Mentors", "Add 2 posts for Karachi Bites", etc.
-  const isAddActivityIntent = /\b(add|save|record|log|publish|published|posted|create)\b/i.test(q) && /\b(post|posts|reel|reels|story|stories|short|shorts|video|videos|carousel|live|daily\s+activity)\b/i.test(q);
-  if (isAddActivityIntent && !/\b(how many|show|list|check|generate|report|delete|remove)\b/i.test(q)) {
+  //          "Maine aaj ek post publish ki hai, isko daily activity mein add kar do"
+  const isAddActivityIntent = /\b(add|save|record|log|publish|published|posted|create|kar\s*do|karo|daal\s*do|shamil)\b/i.test(q) && /\b(post|posts|reel|reels|story|stories|short|shorts|video|videos|carousel|live|daily\s+activity)\b/i.test(q);
+  if (isAddActivityIntent && !/\b(how many|kitne|kitni|show|list|check|generate|report|delete|remove)\b/i.test(q)) {
     const parsed = parseQtyWord(message);
     if (parsed) {
       const matched = await findClientInSentence(message, ctx);
@@ -696,8 +696,9 @@ async function tryFastCrmPath(message, ctx) {
     return { reply, toolCalls: [{ name: 'get_tasks', ok: true }] };
   }
 
-  // 4) Today's daily report / summary
-  if (/^(show( me)?|generate|get|what happened)?\s*(today'?s?)\s*(daily\s*)?(report|summary)\??$/i.test(q) || /^what happened today\??$/i.test(q)) {
+  // 4) Today's daily report / summary (English + Roman Urdu: "aaj ki reports check karo")
+  if (/^(show( me)?|generate|get|check|what happened)?\s*(today'?s?)\s*(daily\s*)?(reports?|summary)\??$/i.test(q)
+    || /\b(aaj\s+ki\s+(?:daily\s+)?reports?\s*(?:check|dikhao|batao|banao)?|what happened today)\b/i.test(q)) {
     const rep = await executeTool('generate_daily_report', { all_clients: !ctx.activeClientId, client_id: ctx.activeClientId || undefined }, ctx);
     const parts = [];
     Object.entries(rep.recorded_content || {}).forEach(([k, v]) => parts.push(`${v} ${k.replace('_', ' ')}`));

@@ -1,0 +1,155 @@
+// Authenticated admin-only bilingual audio transcription endpoint (English, Urdu, Roman Urdu, mixed).
+// Uses the existing server-side GEMINI_API_KEY (zero ElevenLabs, zero extra paid services).
+// Accepts single or ordered audio chunks (base64) and returns clean English / Roman Urdu text.
+const {
+  aiEnv, send, readBody, verifyAdmin, checkRateLimit, clientIp, safeError,
+} = require('./_supa');
+
+const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per chunk (fits safely under Vercel 4.5 MB body limit)
+const TRANSCRIBE_TIMEOUT_MS = 22000;
+
+function makeEndpoint(type, model, apiKey) {
+  const m = encodeURIComponent(model);
+  const k = encodeURIComponent(apiKey);
+  return type === 'vertex'
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${k}`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
+}
+
+function redact(msg, apiKey) {
+  let out = String(msg || '');
+  if (apiKey) out = out.split(apiKey).join('[REDACTED]');
+  return out.replace(/key=[^&\s]+/gi, 'key=[REDACTED]').slice(0, 240);
+}
+
+async function callTranscribeOnce(endpoint, payload, apiKey) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), TRANSCRIBE_TIMEOUT_MS);
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ac.signal,
+    });
+    const text = await r.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!r.ok) {
+      const err = new Error(redact((data && data.error && data.error.message) || `HTTP ${r.status}`, apiKey));
+      err.status = r.status;
+      err.isUpstream = true;
+      throw err;
+    }
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      throw Object.assign(new Error('Audio transcription timed out.'), { status: 504, isUpstream: true });
+    }
+    if (e && e.isUpstream) throw e;
+    throw Object.assign(new Error('Network error during transcription: ' + redact(e && e.message, apiKey)), { status: 502, isUpstream: true });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = async (req, res) => {
+  try {
+    await handle(req, res);
+  } catch (e) {
+    console.error('[api/jarvis-transcribe]', e && e.status, e && e.message);
+    if (!res.writableEnded) {
+      const code = e && e.status ? e.status : 500;
+      send(res, code, { error: e && e.isUpstream ? e.message : safeError(e, 'Audio transcription failed.') });
+    }
+  }
+};
+
+async function handle(req, res) {
+  const t0 = Date.now();
+  if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, { Allow: 'POST' });
+
+  const rl = checkRateLimit('jtrans:' + clientIp(req), 30, 60000);
+  if (!rl.ok) return send(res, 429, { error: 'Too many transcription requests.' }, { 'Retry-After': String(rl.retryAfterSec) });
+
+  const authRes = await verifyAdmin(req);
+  if (!authRes.ok) return send(res, authRes.status, { error: authRes.error });
+
+  const ai = aiEnv();
+  if (!ai.aiOk) return send(res, 503, { error: 'GEMINI_API_KEY is not configured on the server.' });
+
+  const body = await readBody(req, MAX_PAYLOAD_BYTES);
+  const b64 = String(body.audioBase64 || '').trim();
+  const mime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+  const prevContext = String(body.previousContext || '').trim().slice(-200);
+
+  if (!b64) return send(res, 400, { error: 'Audio data is required.' });
+  if (!/^audio\/(webm|mp4|mpeg|ogg|wav|x-m4a|mp3|aac)$/i.test(mime)) {
+    return send(res, 400, { error: 'Unsupported audio format: ' + mime });
+  }
+
+  const promptText = [
+    'Transcribe the complete audio recording accurately for a Social Media CRM assistant named JARVIS.',
+    'The speaker may speak English, Urdu, Roman Urdu, or a natural mix of English and Urdu.',
+    'RULES:',
+    '1. Transcribe EVERY SINGLE SENTENCE from start to finish. Do NOT summarize, do NOT omit the last sentence, and do NOT invent missing words.',
+    '2. Write English parts in standard English, and write ALL spoken Urdu parts in clean, natural ROMAN URDU (using English alphabet letters, e.g., "Aaj ki reports check karo", "Maine aaj ek post publish ki hai").',
+    '3. Preserve exact client names, numbers (e.g., 68, 100, 25000), dates, platform names (Instagram, Facebook, TikTok, YouTube, LinkedIn), and CRM terms (Reel, Post, Daily Activity, Followers, Views, Reach).',
+    prevContext ? `Previous audio segment ended with: "${prevContext}" (continue smoothly without repeating words already in the previous segment).` : '',
+    'Return STRICT JSON ONLY with keys: {"language":"english|urdu|mixed","transcript":"full English / Roman Urdu transcript","urdu_script":"optional original Urdu script if Urdu was spoken, else empty string"}.',
+  ].filter(Boolean).join('\n');
+
+  const payload = {
+    contents: [{
+      role: 'user',
+      parts: [
+        { text: promptText },
+        { inlineData: { mimeType: mime, data: b64 } },
+      ],
+    }],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: 2048,
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: 'LOW' },
+    },
+  };
+
+  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-3.8-flash-lite'].filter(Boolean))];
+  const types = ai.geminiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex'];
+
+  let data = null;
+  let lastErr = null;
+  outer: for (const mdl of models) {
+    for (const type of types) {
+      try {
+        data = await callTranscribeOnce(makeEndpoint(type, mdl, ai.geminiKey), payload, ai.geminiKey);
+        break outer;
+      } catch (e) {
+        lastErr = e;
+        if (e.status === 400) throw e;
+      }
+    }
+  }
+  if (!data) throw lastErr || Object.assign(new Error('Could not transcribe audio.'), { status: 502, isUpstream: true });
+
+  const rawText = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || [])
+    .map(p => p.text || '').join('').trim();
+
+  let parsed = null;
+  try { parsed = JSON.parse(rawText); } catch (e) {
+    const m = rawText.match(/\{[\s\S]*\}/);
+    if (m) { try { parsed = JSON.parse(m[0]); } catch (x) {} }
+  }
+
+  const transcript = String((parsed && parsed.transcript) || rawText || '').trim();
+  const language = String((parsed && parsed.language) || 'mixed').toLowerCase();
+  const urduScript = String((parsed && parsed.urdu_script) || '').trim();
+
+  send(res, 200, {
+    transcript,
+    language,
+    urduScript,
+    durationMs: Date.now() - t0,
+  });
+}

@@ -1459,17 +1459,20 @@ function mNewPw(){modal({title:'Choose a new password',body:`<form id="npf" nova
   F.onsubmit=async e=>{e.preventDefault();const p=F.p.value,er=$('#nperr',w),btn=$('#npsv',w);er.textContent='';if(p.length<8)return er.textContent='Use at least 8 characters.';if(p!==F.p2.value)return er.textContent='The two passwords don’t match.';
    busy(btn,true);try{const{error}=await SB.auth.updateUser({password:p});if(error)throw error;if(ME&&ME.role==='admin')log('Edited','Admin login','','','Password reset by email link');w.close();toast('Password changed','ok')}catch(x){er.textContent=(x&&x.message)||'Could not change the password.'}finally{busy(btn,false)}}}})}
 /* ================= JARVIS: Centralized Voice State Machine & Wake-Word Engine ================= */
-const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1',JSENS_KEY='jarvis_wake_sens_v1',JTASKS_KEY='jarvis_tasks_v1';
+const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1',JSENS_KEY='jarvis_wake_sens_v1',JTASKS_KEY='jarvis_tasks_v1',JSIL_KEY='jarvis_silence_ms_v1';
 const JSTATE_LBL={
  idle:'Idle',initializing:'Initializing',requesting_permission:'Mic Permission',
- wake_listening:'Wake Listening',wake_detected:'Wake Detected',command_listening:'Listening',
- processing:'Processing',speaking:'Speaking',interrupted:'Interrupted',error:'Error',completed:'Completed'
+ wake_listening:'Listening',wake_detected:'Wake Detected',command_listening:'Listening',
+ recording:'Recording',paused:'Paused',processing_audio:'Processing Audio',transcribing:'Transcribing',
+ understanding:'Understanding',processing:'Executing Tasks',speaking:'Speaking',interrupted:'Interrupted',error:'Error',completed:'Completed'
 };
 const AI={
  open:false,el:null,history:[],messages:[],muted:false,state:'idle',
  activeClient:null,wakeOn:false,sensitivity:localStorage.getItem(JSENS_KEY)||'normal',
+ silenceMs:Number(localStorage.getItem(JSIL_KEY))||4500, // 4500ms, 7000ms, or 0 (Manual only)
  micStream:null,rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
  longMode:false,longPaused:false,longBuf:'',longInterim:'',longStartMs:0,longElapsedMs:0,longTimerIv:0,
+ mediaRec:null,audioChunks:[],audioMime:'audio/webm',lastSpeechAt:0,autoFinishIv:0,
  errStreak:0,lastWakeAt:0,lastSentText:'',lastSentAt:0,
  audio:null,reqAbort:null,cachedVoice:null,showDiag:false,showTasks:false,
  tasks:(()=>{try{return JSON.parse(localStorage.getItem(JTASKS_KEY)||'[]')}catch(e){return[]}})(),
@@ -1561,8 +1564,10 @@ function aiUpdateCtxBar(){
  const nav=currentNavContext(),ac=nav.inProfile?{id:nav.clientId,name:nav.clientName}:AI.activeClient;
  const b=$('#aiCtxLbl',AI.el);if(b)b.innerHTML=ac?`Active client: <b>${esc(ac.name)}</b>${nav.inProfile?' <span class="pill acc">Open profile</span>':''}`:'Context: <b>Main Dashboard</b>';
  const mb=$('#aiMute',AI.el);if(mb){mb.innerHTML=AI.muted?I('mute'):I('vol');mb.title=AI.muted?'Unmute JARVIS voice':'Mute JARVIS voice'}
+ const silBadge=$('#jSilentBadge',AI.el);if(silBadge)silBadge.hidden=!AI.muted;
  const wb=$('#jWakeBtn',AI.el);if(wb){wb.classList.toggle('on',AI.wakeOn);wb.textContent=AI.wakeOn?'● Voice: ON':'Enable Voice'}
  const rb=$('#jRetryMic',AI.el);if(rb){rb.hidden=!(AI.diag.perm==='denied'||AI.diag.mic==='interrupted'||AI.state==='interrupted')}
+ const silb=$('#jSilBtn',AI.el);if(silb){silb.textContent='Pause: '+(AI.silenceMs===0?'Manual':(AI.silenceMs/1000)+'s')}
  const sb=$('#jSensBtn',AI.el);if(sb){sb.textContent='Sens: '+(AI.sensitivity==='strict'?'Strict':'Normal')}
  const db=$('#jDiagBtn',AI.el);if(db){db.classList.toggle('on',AI.showDiag)}
 }
@@ -1734,8 +1739,43 @@ async function aiSpeak(text,onDone){
  }
  jSpeakBrowser(text,onDone);
 }
-function jIsStopCommand(txt){
- return /\b(jarvis[\s,]*)?(stop listening|go to sleep|sleep mode|turn off mic|mute yourself)\b/i.test(String(txt||'').trim());
+/* User-controlled speech & listening voice commands (never cancels running DB operations!) */
+function jHandleVoiceControl(txt){
+ const q=String(txt||'').trim().toLowerCase().replace(/[?.!,]+$/g,'');
+ if(/^(?:jarvis[\s,]*)?(be quiet|stop speaking|shut up|quiet)$/i.test(q)){
+  aiStopAudio(true);
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Understood, Sir. Speech stopped.'});aiRenderMsgs();
+  return true;
+ }
+ if(/^(?:jarvis[\s,]*)?(stay silent|silent mode|mute yourself|remain silent)$/i.test(q)){
+  AI.muted=true;aiStopAudio(false);aiUpdateCtxBar();
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Silent mode enabled, Sir. I will respond in text only until you say "Jarvis, speak".'});aiRenderMsgs();
+  return true;
+ }
+ if(/^(?:jarvis[\s,]*)?(speak|start speaking|unmute|turn on voice)$/i.test(q)){
+  AI.muted=false;aiUpdateCtxBar();
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Voice output enabled, Sir.'});aiRenderMsgs();
+  aiSpeak('Voice output enabled, Sir.',()=>jSetState(AI.wakeOn?'wake_listening':'idle'));
+  return true;
+ }
+ if(/^(?:jarvis[\s,]*)?(listen|start listening)$/i.test(q)){
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Listening mode activated, Sir.'});aiRenderMsgs();
+  jEnableVoiceMode();
+  return true;
+ }
+ if(/^(?:jarvis[\s,]*)?(stop listening|go to sleep|sleep mode|turn off mic)$/i.test(q)){
+  if(AI.longMode)jCancelLongRec(); // Do NOT submit incomplete recording as a task!
+  jStopWake(true);
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Microphone stopped, Sir. Tap JARVIS whenever you need me.'});aiRenderMsgs();
+  if(!AI.muted)aiSpeak('Standing by, Sir.',()=>jSetState('idle'));
+  return true;
+ }
+ if(/^(?:jarvis[\s,]*)?(wait|hold on|pause)$/i.test(q)){
+  aiStopAudio(false);jStopRec();jSetState('idle');
+  AI.messages.push({role:'user',text:txt},{role:'model',text:'Waiting for your next instruction, Sir.'});aiRenderMsgs();
+  return true;
+ }
+ return false;
 }
 function jMatchWake(txt){
  const re=AI.sensitivity==='strict'?/\b(jarvis)\b([\s\S]*)$/i:/\b(jarvis|jarvish|jarves|jarvus)\b([\s\S]*)$/i;
@@ -1749,13 +1789,7 @@ async function aiSend(text,{fromVoice=false}={}){
  if(text.toLowerCase()===AI.lastSentText&&now-AI.lastSentAt<1800)return;
  AI.lastSentText=text.toLowerCase();AI.lastSentAt=now;
 
- if(jIsStopCommand(text)){
-  AI.messages.push({role:'user',text},{role:'model',text:'Standing by, sir. Tap JARVIS whenever you need me.'});
-  aiRenderMsgs();
-  jStopWake(true);
-  aiSpeak('Standing by, sir.',()=>jSetState('idle'));
-  return;
- }
+ if(jHandleVoiceControl(text))return;
 
  if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}
  jStopRec();
@@ -1993,12 +2027,11 @@ function jStopWake(silent=false){
  jStopRec();jReleaseMicStream();aiStopAudio(false);jSetState('idle');aiUpdateCtxBar();
  if(!silent)toast('JARVIS Voice Mode turned off');
 }
-/* ================= Long-Form Voice Recording (supports 1-5+ min instructions without early cut-off) ================= */
+/* ================= Long-Form Bilingual Audio Capture (English + Urdu + Roman Urdu) ================= */
 function jFmtTimer(ms){const s=Math.floor(ms/1000),m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function jAppendSegment(base,seg){
  seg=String(seg||'').trim();if(!seg)return base;
  if(!base)return seg;
- // Avoid duplicating overlapping trailing words across browser segment restarts
  const bw=base.split(/\s+/),sw=seg.split(/\s+/);
  const tail=bw.slice(-3).join(' ').toLowerCase(),head=sw.slice(0,3).join(' ').toLowerCase();
  if(tail&&head&&tail===head)return (base+' '+sw.slice(3).join(' ')).trim();
@@ -2011,56 +2044,76 @@ function jUpdateRecBar(){
  const elapsed=AI.longElapsedMs+(AI.longPaused?0:Math.max(0,Date.now()-AI.longStartMs));
  const tmr=$('#jRecTmr',AI.el);if(tmr)tmr.textContent=jFmtTimer(elapsed);
  const pb=$('#jRecPause',AI.el);if(pb)pb.textContent=AI.longPaused?'Resume':'Pause';
- const st=$('#jRecLbl',AI.el);if(st)st.textContent=AI.longPaused?'Paused — tap Resume or Finish':'Recording long command — speak naturally, pause anytime';
- const inp=$('#aiIn',AI.el);if(inp)inp.value=(AI.longBuf+(AI.longInterim?' '+AI.longInterim:'')).trim();
+ const st=$('#jRecLbl',AI.el);
+ if(st)st.textContent=AI.longPaused?'Paused — edit text or tap Resume':(AI.silenceMs?`Recording (English/Urdu) · auto-ends after ${AI.silenceMs/1000}s silence`:'Recording (English/Urdu) · tap Finish when done');
+ const inp=$('#aiIn',AI.el);if(inp&&!AI.longPaused)inp.value=(AI.longBuf+(AI.longInterim?' '+AI.longInterim:'')).trim();
 }
 function jStartLongSegment(){
  if(!AI.longMode||AI.longPaused)return;
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){toast('Voice recognition is not supported in this browser. Type your command below.','bad');jCancelLongRec();return}
+ if(!SR)return; // MediaRecorder still captures full audio even if browser SR is unavailable!
  jStopRec();
  const isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'');
  try{
   const rec=new SR();
-  rec.continuous=!isMobile;rec.interimResults=true;rec.maxAlternatives=1;rec.lang='en-US';
+  rec.continuous=!isMobile;rec.interimResults=true;rec.maxAlternatives=1;rec.lang='en-PK';
   AI.rec=rec;AI.recActive=true;AI.diag.mic='active';
-  jSetState('command_listening','Recording… tap Finish when done',true);
   rec.onresult=e=>{
    if(AI.rec!==rec||!AI.longMode||AI.longPaused)return;
+   AI.lastSpeechAt=Date.now();
    let fin='',inter='';
    for(let i=e.resultIndex;i<e.results.length;i++){
     const t=e.results[i][0]&&e.results[i][0].transcript||'';
     if(e.results[i].isFinal)fin+=' '+t;else inter+=' '+t;
    }
+   const latest=(fin||inter).trim();
+   // Allow immediate "Jarvis, stop listening" during recording without submitting partial audio
+   if(/^(?:jarvis[\s,]*)?(stop listening|cancel recording)$/i.test(latest)){jCancelLongRec();return}
    if(fin.trim()){AI.longBuf=jAppendSegment(AI.longBuf,fin.trim());AI.longInterim=''}
    else AI.longInterim=inter.trim();
    jUpdateRecBar();
   };
-  rec.onerror=e=>{
-   const code=e&&e.error||'unknown';
-   jLog('Long rec err: '+code);
-   if(code==='not-allowed'||code==='service-not-allowed'){
-    AI.diag.perm='denied';jCancelLongRec();
-    toast('Microphone permission denied.','bad');
-   }
-  };
+  rec.onerror=e=>{const code=e&&e.error||'unknown';jLog('Long SR err: '+code)};
   rec.onend=()=>{
    if(AI.rec!==rec)return;
    AI.rec=null;AI.recActive=false;
    if(AI.longInterim){AI.longBuf=jAppendSegment(AI.longBuf,AI.longInterim);AI.longInterim='';jUpdateRecBar()}
-   // Seamlessly re-attach next segment so 1-5+ min recordings NEVER stop on pauses or OS 60s caps!
-   if(AI.longMode&&!AI.longPaused&&!document.hidden){
-    AI.restartTimer=setTimeout(()=>jStartLongSegment(),160);
-   }
+   if(AI.longMode&&!AI.longPaused&&!document.hidden){AI.restartTimer=setTimeout(()=>jStartLongSegment(),160)}
   };
   rec.start();
- }catch(e){jLog('Long rec start failed');jCancelLongRec()}
+ }catch(e){jLog('Long SR start skipped')}
 }
-function jStartLongRec(){
+async function jStartLongRec(){
  jUnlockAudio();aiStopAudio(false);jStopRec();
  AI.longMode=true;AI.longPaused=false;AI.longBuf='';AI.longInterim='';
+ AI.audioChunks=[];AI.lastSpeechAt=0;
  AI.longStartMs=Date.now();AI.longElapsedMs=0;
+ jSetState('recording','Recording English / Urdu — pause naturally while thinking…',true);
+
+ // Start complete MediaRecorder capture (preserves full 1-5+ min bilingual audio including final words)
+ if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&typeof MediaRecorder!=='undefined'){
+  try{
+   const alive=AI.micStream&&AI.micStream.getAudioTracks().some(t=>t.readyState==='live');
+   if(!alive)AI.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+   AI.diag.perm='granted';AI.diag.mic='active';
+   const mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':(MediaRecorder.isTypeSupported('audio/webm')?'audio/webm':'audio/mp4');
+   AI.audioMime=mime.split(';')[0];
+   const mr=new MediaRecorder(AI.micStream,{mimeType:mime});
+   AI.mediaRec=mr;
+   mr.ondataavailable=e=>{if(e.data&&e.data.size>0)AI.audioChunks.push(e.data)};
+   mr.start(1000); // Emit 1s chunks continuously so nothing is ever lost on pause/stop
+  }catch(e){
+   jLog('MediaRecorder unavailable, using browser SR: '+(e&&e.message));
+   AI.mediaRec=null;
+  }
+ }
  clearInterval(AI.longTimerIv);AI.longTimerIv=setInterval(jUpdateRecBar,500);
+ clearInterval(AI.autoFinishIv);
+ // End-of-speech silence detector (only triggers after continuous silence > AI.silenceMs AND speech was heard)
+ AI.autoFinishIv=setInterval(()=>{
+  if(!AI.longMode||AI.longPaused||!AI.silenceMs||!AI.lastSpeechAt)return;
+  if(Date.now()-AI.lastSpeechAt>=AI.silenceMs){jLog('End-of-speech silence reached');jFinishLongRec()}
+ },400);
  jUpdateRecBar();jStartLongSegment();
 }
 function jPauseResumeLongRec(){
@@ -2068,41 +2121,100 @@ function jPauseResumeLongRec(){
  if(!AI.longPaused){
   AI.longElapsedMs+=Math.max(0,Date.now()-AI.longStartMs);
   AI.longPaused=true;jStopRec();
+  if(AI.mediaRec&&AI.mediaRec.state==='recording'){try{AI.mediaRec.pause()}catch(e){}}
   if(AI.longInterim){AI.longBuf=jAppendSegment(AI.longBuf,AI.longInterim);AI.longInterim=''}
-  jSetState('idle','Recording paused — edit text or resume',false);
+  jSetState('paused','Recording paused — edit text or resume',false);
   jUpdateRecBar();
  }else{
   const inp=AI.el&&$('#aiIn',AI.el);if(inp)AI.longBuf=inp.value.trim();
-  AI.longPaused=false;AI.longStartMs=Date.now();
+  AI.longPaused=false;AI.longStartMs=Date.now();AI.lastSpeechAt=Date.now();
+  if(AI.mediaRec&&AI.mediaRec.state==='paused'){try{AI.mediaRec.resume()}catch(e){}}
+  jSetState('recording','Recording resumed…',true);
   jUpdateRecBar();jStartLongSegment();
  }
 }
-function jFinishLongRec(){
+async function jTranscribeAudioChunks(chunks,mime){
+ const tok=await aiToken();if(!tok)throw new Error('Sign in required for audio transcription.');
+ // Group raw 1s MediaRecorder chunks into ordered <=2.2MB upload segments (handles 5+ min audio cleanly!)
+ const MAX_SEG=2.2*1024*1024,segments=[];let cur=[],curSize=0;
+ for(const c of chunks){
+  if(curSize+c.size>MAX_SEG&&cur.length){segments.push(new Blob(cur,{type:mime}));cur=[];curSize=0}
+  cur.push(c);curSize+=c.size;
+ }
+ if(cur.length)segments.push(new Blob(cur,{type:mime}));
+ let combined='';
+ for(let i=0;i<segments.length;i++){
+  jSetState('transcribing',segments.length>1?`Transcribing audio segment ${i+1} of ${segments.length}…`:'Transcribing bilingual audio (English / Urdu)…',false);
+  const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||'').split(',')[1]||'');fr.onerror=rej;fr.readAsDataURL(segments[i])});
+  const r=await fetch('/api/jarvis-transcribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime,previousContext:combined.slice(-160)})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||`Transcription failed on segment ${i+1} (HTTP ${r.status})`);
+  if(j.transcript)combined=jAppendSegment(combined,j.transcript);
+ }
+ return combined.trim();
+}
+async function jFinishLongRec(){
  if(!AI.longMode)return;
  clearInterval(AI.longTimerIv);AI.longTimerIv=0;
- jStopRec();
+ clearInterval(AI.autoFinishIv);AI.autoFinishIv=0;
+ AI.longMode=false;AI.longPaused=false;
+ jStopRec();jUpdateRecBar();
  const inp=AI.el&&$('#aiIn',AI.el);
- const full=(inp&&inp.value.trim())||jAppendSegment(AI.longBuf,AI.longInterim).trim();
- AI.longMode=false;AI.longPaused=false;AI.longBuf='';AI.longInterim='';
- jUpdateRecBar();
- if(!full){
+ const liveFallback=((inp&&inp.value.trim())||jAppendSegment(AI.longBuf,AI.longInterim)).trim();
+ AI.longBuf='';AI.longInterim='';
+
+ // Finalize MediaRecorder and wait 260ms so final words spoken right before Stop are NEVER discarded!
+ if(AI.mediaRec&&AI.mediaRec.state!=='inactive'){
+  jSetState('processing_audio','Finalizing audio recording…',false);
+  await new Promise(res=>{
+   const mr=AI.mediaRec;
+   mr.onstop=()=>setTimeout(res,260);
+   try{mr.requestData()}catch(e){}
+   try{mr.stop()}catch(e){res()}
+  });
+ }
+ AI.mediaRec=null;
+ const chunks=AI.audioChunks.slice();AI.audioChunks=[];
+ if(!AI.wakeOn)jReleaseMicStream();
+
+ let finalTranscript=liveFallback;
+ if(MODE==='cloud'&&chunks.length&&CFG&&CFG.jarvisReady){
+  try{
+   const serverTxt=await jTranscribeAudioChunks(chunks,AI.audioMime);
+   if(serverTxt)finalTranscript=serverTxt;
+  }catch(e){
+   jLog('Audio transcribe err: '+e.message);
+   // Never execute an incomplete/failed recording blindly — keep fallback in box for user review if empty
+   if(!finalTranscript){
+    jSetState('error');
+    AI.messages.push({kind:'err',text:'Audio transcription failed: '+e.message+'. Please try again or type your instruction.'});aiRenderMsgs();
+    return;
+   }
+   toast('Used browser live transcript (server audio transcription unavailable).');
+  }
+ }
+ if(!finalTranscript){
   toast('No speech was captured. Try recording again or type your command.','bad');
   jSetState(AI.wakeOn?'wake_listening':'idle');return;
  }
  if(inp)inp.value='';
- aiSend(full,{fromVoice:true});
+ jSetState('understanding','Understanding complete instruction…',false);
+ aiSend(finalTranscript,{fromVoice:true});
 }
 function jCancelLongRec(){
  clearInterval(AI.longTimerIv);AI.longTimerIv=0;
+ clearInterval(AI.autoFinishIv);AI.autoFinishIv=0;
  AI.longMode=false;AI.longPaused=false;AI.longBuf='';AI.longInterim='';
- jStopRec();jUpdateRecBar();
+ if(AI.mediaRec&&AI.mediaRec.state!=='inactive'){try{AI.mediaRec.stop()}catch(e){}}
+ AI.mediaRec=null;AI.audioChunks=[];
+ jStopRec();if(!AI.wakeOn)jReleaseMicStream();
+ jUpdateRecBar();
  const inp=AI.el&&$('#aiIn',AI.el);if(inp)inp.value='';
  jSetState(AI.wakeOn?'wake_listening':'idle');
 }
 function aiToggleMic(){
  if(AI.state==='speaking'){aiStopAudio(true);return}
  if(AI.longMode){jFinishLongRec();return}
- // Tapping the mic opens Long-Form Recording Mode (never cuts off on brief pauses!)
  jStartLongRec();
 }
 function openAI(){
@@ -2110,7 +2222,7 @@ function openAI(){
  const ov=document.createElement('div');ov.className='ai-ov';
  ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
   <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
-  <div class="j-wakebar"><button type="button" id="jWakeBtn">Enable Voice</button><button type="button" id="jRetryMic" hidden>Retry Mic</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="j-wakebar"><button type="button" id="jWakeBtn">Enable Voice</button><button type="button" id="jRetryMic" hidden>Retry Mic</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jSilBtn" title="Cycle end-of-speech pause tolerance">Pause: 4.5s</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="pill warn" id="jSilentBadge" hidden>SILENT MODE</span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
   <div class="j-diag" id="jDiag" hidden></div>
   <div class="j-diag" id="jTasks" hidden></div>
   <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
@@ -2134,6 +2246,7 @@ function openAI(){
  $('#jWakeBtn',ov).onclick=()=>{jUnlockAudio();if(AI.wakeOn)jStopWake();else jEnableVoiceMode()};
  $('#jRetryMic',ov).onclick=()=>{jUnlockAudio();jReleaseMicStream();jEnableVoiceMode()};
  $('#jTestVoice',ov).onclick=()=>{jUnlockAudio();AI.muted=false;aiUpdateCtxBar();aiSpeak('Systems online, Sir. JARVIS voice output is working properly.',()=>jSetState('idle'))};
+ $('#jSilBtn',ov).onclick=()=>{AI.silenceMs=AI.silenceMs===4500?7000:AI.silenceMs===7000?0:4500;localStorage.setItem(JSIL_KEY,String(AI.silenceMs));aiUpdateCtxBar();jUpdateRecBar()};
  $('#jTasksBtn',ov).onclick=()=>{AI.showTasks=!AI.showTasks;$('#jTasksBtn',ov).classList.toggle('on',AI.showTasks);jRenderTasks();if(AI.showTasks)jLoadServerTasks()};
  $('#jSensBtn',ov).onclick=()=>{AI.sensitivity=AI.sensitivity==='strict'?'normal':'strict';localStorage.setItem(JSENS_KEY,AI.sensitivity);aiUpdateCtxBar();jRenderDiag()};
  $('#jDiagBtn',ov).onclick=()=>{AI.showDiag=!AI.showDiag;aiUpdateCtxBar();jRenderDiag()};
