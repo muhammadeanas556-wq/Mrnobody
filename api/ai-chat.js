@@ -2,6 +2,7 @@
 // - Path A: Instant deterministic CRM Intelligence (zero Gemini calls, works even during 503 outages)
 // - Path B: Gemini 3.8 Flash primary + Gemini 3.5 Flash Lite fallback with exponential backoff + jitter,
 //           Retry-After support, per-model circuit breaker, endpoint caching, and strict timeouts.
+const crypto = require('crypto');
 const {
   aiEnv, send, readBody, verifyAdmin, checkRateLimit, clientIp, pktToday, safeError,
 } = require('./_supa');
@@ -9,10 +10,10 @@ const { TOOL_DECLARATIONS, executeTool } = require('./_ai_tools');
 
 const MAX_TOOL_ROUNDS = 4;
 const MAX_HISTORY_TURNS = 8;
-const PER_ATTEMPT_TIMEOUT_MS = 6000;
-const TOTAL_GEMINI_BUDGET_MS = 8500; // Fits safely inside Vercel serverless timeout so socket never hangs
+const PER_ATTEMPT_TIMEOUT_MS = 16000;
+const TOTAL_GEMINI_BUDGET_MS = 25000; // Matches vercel.json maxDuration: 30 with safe 5s buffer
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
-const MAX_RETRIES_PER_MODEL = 1; // 1 initial + 1 fast retry before immediate failover to fallback model
+const MAX_RETRIES_PER_MODEL = 1;
 
 // Per-serverless-instance endpoint cache + per-model circuit breaker
 let CACHED_ENDPOINT_TYPE = null;
@@ -142,6 +143,9 @@ async function callGeminiOnce(endpoint, payload, apiKey, timeoutMs) {
 
 async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, payload, deadlineAt) {
   const candidateModels = [...new Set([primaryModel, fallbackModel, 'gemini-3.8-flash-lite'].filter(Boolean))];
+  const healthyModels = candidateModels.filter(m => !circuitIsOpen(m));
+  // If all models have tripped circuits, probe them anyway (half-open recovery) instead of skipping all!
+  const modelsToRun = healthyModels.length ? healthyModels : candidateModels;
   const orderedTypes = CACHED_ENDPOINT_TYPE
     ? [CACHED_ENDPOINT_TYPE, CACHED_ENDPOINT_TYPE === 'vertex' ? 'studio' : 'vertex']
     : (apiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex']);
@@ -149,11 +153,8 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
   let lastErr = null;
   let retriesUsed = 0;
 
-  for (const model of candidateModels) {
+  for (const model of modelsToRun) {
     if (Date.now() >= deadlineAt - 500) break;
-    if (circuitIsOpen(model) && candidateModels.length > 1) {
-      continue;
-    }
 
     for (let tIdx = 0; tIdx < orderedTypes.length; tIdx++) {
       const type = orderedTypes[tIdx];
@@ -190,11 +191,11 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
     }
   }
 
-  throw lastErr || Object.assign(new Error('AI request exceeded time budget.'), { status: 504, isUpstream: true });
+  throw lastErr || Object.assign(new Error('AI request exceeded the 25-second server deadline.'), { status: 504, isUpstream: true });
 }
 
 // =====================================================================
-// PATH A — Direct Fast CRM Intelligence (Zero Gemini calls, works even during 503 outages)
+// PATH A — Direct Fast CRM Intelligence & Direct Execution (Zero Gemini calls, works even during 503/504 outages)
 // =====================================================================
 async function tryFastCrmPath(message, ctx) {
   const q = message.toLowerCase().trim().replace(/[?.!,]+$/g, '');
@@ -204,6 +205,47 @@ async function tryFastCrmPath(message, ctx) {
     return {
       reply: 'Yes, Sir. I am online and listening. How may I assist you with your CRM?',
       toolCalls: [],
+    };
+  }
+
+  // 1) Direct task creation: "create task <title>" or "add task <title>"
+  const taskMatch = message.trim().match(/^(?:jarvis[\s,]*)?(?:create|add)\s+(?:a\s+)?task\s+(?:to\s+)?(.{2,180})$/i);
+  if (taskMatch) {
+    const title = taskMatch[1].trim();
+    const res = await executeTool('create_task', { title }, ctx);
+    const taskId = (res.task && res.task.id) || crypto.randomUUID();
+    return {
+      reply: `Done, Sir. I have created the task "${title}" in your CRM.`,
+      toolCalls: [{ name: 'create_task', ok: true }],
+      mutating: true,
+      task: { taskId, description: `Create task: ${title}`, status: 'COMPLETED', recordsAffected: 1, completedAt: new Date().toISOString() },
+      notification: { title: 'Task created, Sir.', kind: 'ok' },
+    };
+  }
+
+  // 2) Direct daily report reel/post save: "save 1 reel for <client>" / "record 2 posts for <client>"
+  const saveMatch = message.trim().match(/^(?:jarvis[\s,]*)?(?:save|record|add)\s+(\d+|one|two|three|four|five)\s+(reel|reels|post|posts|story|stories)\s+(?:for\s+)?(.+?)(?:\s+today)?[.!?]*$/i);
+  if (saveMatch) {
+    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+    const qty = wordMap[saveMatch[1].toLowerCase()] || Number(saveMatch[1]);
+    const kind = saveMatch[2].toLowerCase();
+    const clientName = saveMatch[3].trim();
+    const arg = kind.startsWith('reel') ? { reels: qty } : kind.startsWith('story') || kind.startsWith('stories') ? { stories: qty } : { posts: qty };
+    const res = await executeTool('create_daily_report', { client_name: clientName, ...arg }, ctx);
+    if (res.ambiguous) {
+      return {
+        reply: `Sir, multiple clients match "${clientName}": ${res.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
+        toolCalls: [{ name: 'create_daily_report', ok: true }],
+      };
+    }
+    const taskId = crypto.randomUUID();
+    return {
+      reply: `Done, Sir. I have saved ${qty} ${kind} for ${res.client.name} in today's daily report.`,
+      toolCalls: [{ name: 'create_daily_report', ok: true }],
+      savedRecords: [res],
+      mutating: true,
+      task: { taskId, description: `Save ${qty} ${kind} for ${res.client.name}`, status: 'COMPLETED', recordsAffected: 1, completedAt: new Date().toISOString() },
+      notification: { title: 'Daily report saved, Sir.', kind: 'ok' },
     };
   }
 
@@ -287,11 +329,11 @@ function formatUpstreamError(e) {
   const code = e && e.status ? e.status : 502;
   const detail = e && e.message ? e.message : 'Unknown provider error';
   if (code === 401 || code === 403) return { status: 502, error: `Authentication error (${code}): ${detail}.` };
-  if (code === 404) return { status: 502, error: `Unsupported model (404): ${detail}. Set GEMINI_MODEL=gemini-3.8-flash in Vercel.` };
+  if (code === 404) return { status: 404, error: `Model or endpoint not found (404): ${detail}. Verify GEMINI_MODEL=gemini-3.8-flash in Vercel.` };
   if (code === 429) return { status: 429, error: `Rate limit reached (429): ${detail}. Please wait a moment, Sir.` };
-  if (code === 504) return { status: 504, error: `Request timed out (504): ${detail}` };
+  if (code === 504) return { status: 504, error: `Gateway timeout (504): ${detail}` };
   if (code === 500 || code === 502 || code === 503) {
-    return { status: 503, error: `AI provider is temporarily busy (${code}) after automatic retries and fallback. Direct CRM commands like "check the entire CRM", "show all clients", and "today's report" still work right now, Sir.` };
+    return { status: 503, error: `AI provider is temporarily busy (${code}) after retries and fallback. Direct commands like "check the entire CRM", "show all clients", "create task ...", and "today's report" still work right now, Sir.` };
   }
   return { status: 502, error: `JARVIS error (${code}): ${detail}` };
 }
@@ -346,7 +388,7 @@ async function handle(req, res) {
     route: typeof uiCtx.route === 'string' ? uiCtx.route.trim() : '',
   };
 
-  // PATH A: Fast direct CRM intelligence (runs even if Gemini is 503 or unconfigured!)
+  // PATH A: Fast direct CRM intelligence & execution (runs even if Gemini is 503/504!)
   const fast = await tryFastCrmPath(message, ctx);
   if (fast) {
     return send(res, 200, {
@@ -357,7 +399,8 @@ async function handle(req, res) {
       savedRecords: fast.savedRecords || [],
       report: fast.report || null,
       activeClient: ctx.activeClientId ? { id: ctx.activeClientId, name: ctx.activeClientName } : null,
-      mutating: false,
+      mutating: Boolean(fast.mutating),
+      task: fast.task || null,
       notification: fast.notification || null,
       meta: { path: 'fast-crm', model: 'direct-db', durationMs: Date.now() - t0, retries: 0 },
     });
@@ -392,7 +435,11 @@ async function handle(req, res) {
       systemInstruction,
       contents,
       tools,
-      generationConfig: { temperature: 0.2, maxOutputTokens: 700 },
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 700,
+        thinkingConfig: { thinkingLevel: 'LOW' },
+      },
     }, deadlineAt);
     modelUsed = out.modelUsed;
     totalRetries += out.retriesUsed;
@@ -443,9 +490,21 @@ async function handle(req, res) {
     finalReply = 'I completed the requested checks, Sir, but could not format a summary.';
   }
 
-  const notification = mutating
-    ? { title: 'Task completed, Sir.', kind: 'ok' }
-    : (latestReport ? { title: 'Report generated, Sir.', kind: 'ok' } : null);
+  const failedTools = executedTools.filter(t => !t.ok);
+  const taskRecord = executedTools.length ? {
+    taskId: crypto.randomUUID(),
+    description: executedTools.map(t => t.name).join(' → '),
+    status: failedTools.length && !mutating ? 'FAILED' : 'COMPLETED',
+    recordsAffected: savedRecords.length,
+    error: failedTools.length ? failedTools.map(t => t.error).join('; ') : null,
+    completedAt: new Date().toISOString(),
+  } : null;
+
+  const notification = taskRecord && taskRecord.status === 'FAILED'
+    ? { title: 'There was a problem processing this task, Sir.', kind: 'bad' }
+    : mutating
+      ? { title: 'Task completed, Sir.', kind: 'ok' }
+      : (latestReport ? { title: 'Report generated, Sir.', kind: 'ok' } : null);
 
   send(res, 200, {
     reply: finalReply,
@@ -456,6 +515,7 @@ async function handle(req, res) {
     report: latestReport,
     activeClient: resolvedClient,
     mutating,
+    task: taskRecord,
     notification,
     meta: {
       path: 'gemini',

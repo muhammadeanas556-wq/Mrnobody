@@ -1453,7 +1453,7 @@ function mNewPw(){modal({title:'Choose a new password',body:`<form id="npf" nova
   F.onsubmit=async e=>{e.preventDefault();const p=F.p.value,er=$('#nperr',w),btn=$('#npsv',w);er.textContent='';if(p.length<8)return er.textContent='Use at least 8 characters.';if(p!==F.p2.value)return er.textContent='The two passwords don’t match.';
    busy(btn,true);try{const{error}=await SB.auth.updateUser({password:p});if(error)throw error;if(ME&&ME.role==='admin')log('Edited','Admin login','','','Password reset by email link');w.close();toast('Password changed','ok')}catch(x){er.textContent=(x&&x.message)||'Could not change the password.'}finally{busy(btn,false)}}}})}
 /* ================= JARVIS: Centralized Voice State Machine & Wake-Word Engine ================= */
-const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1',JSENS_KEY='jarvis_wake_sens_v1';
+const JWAKE_KEY='jarvis_wake_enabled_v1',JPROF_KEY='jarvis_voice_profile_v1',JSENS_KEY='jarvis_wake_sens_v1',JTASKS_KEY='jarvis_tasks_v1';
 const JSTATE_LBL={
  idle:'Idle',initializing:'Initializing',requesting_permission:'Mic Permission',
  wake_listening:'Wake Listening',wake_detected:'Wake Detected',command_listening:'Listening',
@@ -1462,11 +1462,33 @@ const JSTATE_LBL={
 const AI={
  open:false,el:null,history:[],messages:[],muted:false,state:'idle',
  activeClient:null,wakeOn:false,sensitivity:localStorage.getItem(JSENS_KEY)||'normal',
- rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
+ micStream:null,rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
  errStreak:0,lastWakeAt:0,lastSentText:'',lastSentAt:0,
- audio:null,reqAbort:null,cachedVoice:null,showDiag:false,
+ audio:null,reqAbort:null,cachedVoice:null,showDiag:false,showTasks:false,
+ tasks:(()=>{try{return JSON.parse(localStorage.getItem(JTASKS_KEY)||'[]')}catch(e){return[]}})(),
  diag:{perm:'unknown',mic:'off',wakeCount:0,lastRec:'none',lastApi:'none',lastTts:'idle',events:[]}
 };
+function jSaveTasks(){try{localStorage.setItem(JTASKS_KEY,JSON.stringify(AI.tasks.slice(0,25)))}catch(e){}}
+async function jLoadServerTasks(){
+ if(MODE!=='cloud')return;
+ const tok=await aiToken();if(!tok)return;
+ try{
+  const r=await fetch('/api/jarvis-tasks',{headers:{Authorization:'Bearer '+tok}});
+  if(!r.ok)return;const j=await r.json();
+  if(Array.isArray(j.tasks)&&j.tasks.length){
+   const byId=new Map(AI.tasks.map(t=>[t.taskId,t]));
+   j.tasks.forEach(t=>{if(!byId.has(t.taskId))byId.set(t.taskId,t)});
+   AI.tasks=[...byId.values()].sort((a,b)=>String(b.completedAt||'').localeCompare(String(a.completedAt||''))).slice(0,25);
+   jSaveTasks();jRenderTasks();
+  }
+ }catch(e){}
+}
+function jRenderTasks(){
+ if(!AI.el)return;const el=$('#jTasks',AI.el);if(!el)return;
+ el.hidden=!AI.showTasks;if(!AI.showTasks)return;
+ if(!AI.tasks.length){el.innerHTML='<div>No JARVIS tasks recorded yet.</div>';return}
+ el.innerHTML=AI.tasks.slice(0,10).map(t=>`<div class="jd-row"><span><b>${esc(t.status)}</b> · ${esc(t.description||t.action||'Task')}</span><span>${esc(String(t.taskId||'').slice(0,8))}</span></div>`).join('');
+}
 function jLog(ev){
  const ts=new Date().toLocaleTimeString('en-GB',{hour12:false});
  AI.diag.events.push(`[${ts}] ${ev}`);
@@ -1730,7 +1752,7 @@ async function aiSend(text,{fromVoice=false}={}){
  jStopRec();
  const ac=new AbortController();
  AI.reqAbort=ac;
- const reqTimer=setTimeout(()=>{try{ac.abort()}catch(e){}},15000); // Hard 15s frontend timeout — NEVER stuck thinking!
+ const reqTimer=setTimeout(()=>{try{ac.abort()}catch(e){}},32000); // Hard 32s frontend timeout (matches 25s backend budget + 30s Vercel maxDuration)
  AI.messages.push({role:'user',text});aiRenderMsgs();
  jSetState('processing','JARVIS is thinking…',false);
  const t0=performance.now();
@@ -1759,6 +1781,7 @@ async function aiSend(text,{fromVoice=false}={}){
   AI.messages.push({role:'model',text:j.reply||'Done, Sir.',savedRecords:j.savedRecords||[],report:j.report||null});
   aiRenderMsgs();aiUpdateCtxBar();
   if(j.mutating){loadCloud().then(()=>refresh()).catch(()=>{})}
+  if(j.task&&j.task.taskId){AI.tasks.unshift(j.task);if(AI.tasks.length>25)AI.tasks.pop();jSaveTasks();jRenderTasks()}
   if(j.notification&&j.notification.title){toast(j.notification.title,j.notification.kind||'ok')}
   if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
   const afterReply=()=>{
@@ -1773,7 +1796,7 @@ async function aiSend(text,{fromVoice=false}={}){
  }catch(e){
   const timedOut=e&&e.name==='AbortError'&&AI.reqAbort===ac;
   if(e&&e.name==='AbortError'&&!timedOut)return;
-  const msg=timedOut?'JARVIS timed out after 15 seconds, Sir. Please try again.':(e&&e.message||'JARVIS encountered an error.');
+  const msg=timedOut?'JARVIS timed out after 32 seconds, Sir. Please try again.':(e&&e.message||'JARVIS encountered an error.');
   jLog('API Error: '+msg);
   jSetState('error');
   AI.messages.push({kind:'err',text:msg});aiRenderMsgs();
@@ -1908,19 +1931,28 @@ function jStartEngine(mode){
   jSetState('error');
  }
 }
+function jReleaseMicStream(){
+ if(AI.micStream){try{AI.micStream.getTracks().forEach(t=>t.stop())}catch(e){}AI.micStream=null}
+}
 async function jEnableVoiceMode(silent=false){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){if(!silent)toast('Voice recognition is not supported in this browser. Type commands below.','bad');return}
- jSetState('requesting_permission','Requesting microphone permission…',false);
- // Warm up mic permission cleanly and immediately release tracks (prevents resource leaks)
- if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
-  try{
-   const s=await navigator.mediaDevices.getUserMedia({audio:true});
-   s.getTracks().forEach(t=>t.stop());
-   AI.diag.perm='granted';
-  }catch(e){
-   AI.diag.perm='denied';jSetState('error');
-   if(!silent)toast('Microphone permission denied.','bad');return;
+ // Reuse active MediaStream if already granted — NEVER re-prompt microphone permission!
+ const streamAlive=AI.micStream&&AI.micStream.getAudioTracks().some(t=>t.readyState==='live');
+ if(!streamAlive){
+  let permState='prompt';
+  try{if(navigator.permissions&&navigator.permissions.query){const p=await navigator.permissions.query({name:'microphone'});permState=p.state;AI.diag.perm=p.state}}catch(e){}
+  if(silent&&permState!=='granted'){jLog('Skipped auto-mic (permission not pre-granted)');return}
+  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+   jSetState('requesting_permission','Requesting microphone permission…',false);
+   try{
+    // Keep the MediaStream alive while Voice Mode is ON so browsers do not re-prompt per turn
+    AI.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    AI.diag.perm='granted';
+   }catch(e){
+    AI.diag.perm='denied';jSetState('error');
+    if(!silent)toast('Microphone permission denied.','bad');return;
+   }
   }
  }
  AI.wakeOn=true;AI.errStreak=0;localStorage.setItem(JWAKE_KEY,'1');
@@ -1929,7 +1961,7 @@ async function jEnableVoiceMode(silent=false){
 }
 function jStopWake(silent=false){
  AI.wakeOn=false;localStorage.removeItem(JWAKE_KEY);
- jStopRec();aiStopAudio(false);jSetState('idle');aiUpdateCtxBar();
+ jStopRec();jReleaseMicStream();aiStopAudio(false);jSetState('idle');aiUpdateCtxBar();
  if(!silent)toast('JARVIS Voice Mode turned off');
 }
 function aiToggleMic(){
@@ -1944,8 +1976,9 @@ function openAI(){
  const ov=document.createElement('div');ov.className='ai-ov';
  ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
   <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
-  <div class="j-wakebar"><button type="button" id="jWakeBtn">Voice Mode: OFF</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
+  <div class="j-wakebar"><button type="button" id="jWakeBtn">Voice Mode: OFF</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
   <div class="j-diag" id="jDiag" hidden></div>
+  <div class="j-diag" id="jTasks" hidden></div>
   <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
   <div class="ai-msgs" id="aiMsgs"></div>
   <div class="ai-status" id="aiSt" hidden></div>
@@ -1953,7 +1986,7 @@ function openAI(){
  </div>`;
  document.body.appendChild(ov);AI.el=ov;AI.open=true;
  requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('in')));
- aiUpdateCtxBar();aiRenderMsgs();jRenderDiag();
+ aiUpdateCtxBar();aiRenderMsgs();jRenderDiag();jRenderTasks();jLoadServerTasks();
  const close=()=>{if(!AI.open)return;AI.open=false;ov.classList.remove('in');ov.classList.add('out');setTimeout(()=>{ov.remove();AI.el=null},220)};
  $('#aiX',ov).onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close()});
  $('#aiStop',ov).onclick=()=>aiStopAudio(true);
@@ -1962,6 +1995,7 @@ function openAI(){
  $('#aiMic',ov).onclick=()=>{jUnlockAudio();aiToggleMic()};
  $('#jWakeBtn',ov).onclick=()=>{jUnlockAudio();if(AI.wakeOn)jStopWake();else jEnableVoiceMode()};
  $('#jTestVoice',ov).onclick=()=>{jUnlockAudio();AI.muted=false;aiUpdateCtxBar();aiSpeak('Systems online, Sir. JARVIS voice output is working properly.',()=>jSetState('idle'))};
+ $('#jTasksBtn',ov).onclick=()=>{AI.showTasks=!AI.showTasks;$('#jTasksBtn',ov).classList.toggle('on',AI.showTasks);jRenderTasks();if(AI.showTasks)jLoadServerTasks()};
  $('#jSensBtn',ov).onclick=()=>{AI.sensitivity=AI.sensitivity==='strict'?'normal':'strict';localStorage.setItem(JSENS_KEY,AI.sensitivity);aiUpdateCtxBar();jRenderDiag()};
  $('#jDiagBtn',ov).onclick=()=>{AI.showDiag=!AI.showDiag;aiUpdateCtxBar();jRenderDiag()};
  $('#aiForm',ov).onsubmit=e=>{e.preventDefault();jUnlockAudio();const inp=$('#aiIn',ov),v=inp.value.trim();if(!v)return;inp.value='';aiSend(v,{fromVoice:false})};
