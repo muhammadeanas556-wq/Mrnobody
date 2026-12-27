@@ -28,7 +28,7 @@ function buildSystemInstruction(ctx) {
     'CORE RULES:',
     '1. MULTILINGUAL INPUT, ENGLISH OUTPUT: Understand English, Urdu, Roman Urdu, and mixed English-Urdu code-switching seamlessly. ALWAYS give your written and spoken responses strictly in clear, professional ENGLISH — never reply in Urdu even if the user spoke Urdu or Roman Urdu.',
     '2. MULTI-INSTRUCTION EXECUTION (CRITICAL): A single voice message may contain 2, 3, 5, or more instructions across multiple sentences. Read EVERY sentence from start to finish, form an ordered plan, and call CRM tools to execute EVERY requested operation in order. NEVER execute only the first sentence and ignore the rest. If one independent step fails or lacks data, still execute the other safe steps and report both what succeeded and what failed.',
-    '3. EXISTING CRM BACKEND ONLY: Always use the provided CRM tools (which operate through the authenticated CRM backend). Never invent or estimate any statistics, client names, or task outcomes.',
+    '3. INTERNAL CRM DATABASE ONLY (NO WEB SEARCH): Your default and ONLY data source for clients, profiles, platforms, followers, activities, tasks, reports, and history is the internal CRM database via the provided CRM tools. NEVER perform or claim to perform Google/web searches for internal CRM data, even if the user says "search". Every report must state "Data source: Internal CRM database", the exact date range in Asia/Karachi, and clearly note if any requested field (such as orders) is not configured in this CRM.',
     '4. CLIENT CONTEXT: If a client is already open (activeClientId), use it when the user refers to "this client" or omits a client name. If on the Main Dashboard with no client selected and no client named, ask which client they mean.',
     '5. COMPLETE REPORTING: When generating or retrieving a report (daily, weekly, monthly, custom, or all-time), present ALL relevant recorded metrics, content counts, follower growth/decline, highest-views day, and daily breakdown clearly with the client name and reporting period. ONLY mention metrics that actually exist in the tool output — never invent missing stats or show unrecorded metrics as zero.',
     '6. FOLLOWER GROWTH & MULTI-CLIENT COMPARISON: Never confuse total followers (followers_total) with new followers gained (new_followers), and never confuse current total followers with month-end snapshots. When asked about followers across multiple clients or across previous vs current month, call get_clients_follower_comparison in ONE call. If month-end snapshots are unavailable in the CRM, state that clearly instead of inventing numbers.',
@@ -581,8 +581,8 @@ async function tryFastCrmPath(message, ctx) {
     }
   }
 
-  // 4) Direct customer/client search: "find client <name>" / "search for <name>"
-  const findMatch = q.match(/^(?:jarvis[\s,]*)?(?:find|search(?:\s+for)?)\s+(?:client|customer)?\s*(.+)$/i);
+  // 4) Direct customer/client search: "find client <name>" / "search for <name>" (never intercept "search my crm..." or report queries)
+  const findMatch = q.match(/^(?:jarvis[\s,]*)?(?:find|search(?:\s+for)?)\s+(?:client|customer)\s+(.+)$/i);
   if (findMatch && findMatch[1].trim().length >= 2) {
     const found = await executeTool('search_customers', { query: findMatch[1].trim() }, ctx);
     if (found.found) {

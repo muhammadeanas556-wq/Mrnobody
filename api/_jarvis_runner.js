@@ -181,6 +181,7 @@ async function runJarvisStep(state, ctx, systemInstructionText, budgetMs = 20000
         systemInstruction,
         contents: state.contents,
         tools,
+        toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: 1200,

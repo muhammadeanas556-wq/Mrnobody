@@ -50,7 +50,17 @@ function resolvePeriod(period, date, month, from, to) {
     if (to < from) throw fail('End date must be on or after start date.');
     return { from, to, label: from === to ? from : `${from} to ${to}` };
   }
-  const p = String(period || 'month').toLowerCase();
+  const p = String(period || 'month').toLowerCase().trim();
+  if (/last\s*monday.*(?:next\s*)?sunday/.test(p)) {
+    const [curMon] = weekRange(today);
+    const lastMon = addDays(curMon, -7);
+    const nextSun = addDays(curMon, 13);
+    return { from: lastMon, to: nextSun, label: `${lastMon} to ${nextSun} (Last Monday to Next Sunday)` };
+  }
+  if (/monday.*sunday/.test(p)) {
+    const [a, b] = weekRange(today);
+    return { from: a, to: b, label: `${a} to ${b}` };
+  }
   if (p === 'today' || p === 'daily') {
     const d = date || today;
     if (!isValidDate(d)) throw fail('Invalid date. Use YYYY-MM-DD format.');
@@ -655,15 +665,27 @@ async function buildDynamicReportData(token, { clientId, clientName, platform, f
   }
   const cFilter = client ? `&client_id=eq.${enc(client.id)}` : '';
   const pFilter = platform ? `&platform=eq.${enc(String(platform).toLowerCase().trim())}` : '';
-  const [clients, actsR, metsR] = await Promise.all([
+  const [clients, actsR, metsR, tasksR, accR] = await Promise.all([
     client ? Promise.resolve([client]) : fetchClients(token),
     userRest('GET', `/daily_activities?date=gte.${from}&date=lte.${to}${cFilter}${pFilter}&select=id,client_id,platform,date,type,qty,group_id`, token),
     userRest('GET', `/performance_metrics?period_from=gte.${from}&period_to=lte.${to}${cFilter}${pFilter}&select=*`, token),
+    userRest('GET', `/tasks?select=id,client_id,status,due_date,completed_at${cFilter}`, token),
+    userRest('GET', `/social_accounts?select=id,client_id,platform,active${cFilter}`, token),
   ]);
   if (!actsR.ok) throw fail('Could not load activities: ' + errMsg(actsR));
   if (!metsR.ok) throw fail('Could not load metrics: ' + errMsg(metsR));
   const acts = actsR.data || [];
   const mets = metsR.data || [];
+  const tasks = tasksR.ok && Array.isArray(tasksR.data) ? tasksR.data : [];
+  const accounts = accR.ok && Array.isArray(accR.data) ? accR.data : [];
+
+  const pendingTasks = tasks.filter(t => t.status === 'open' || t.status === 'in_progress').length;
+  const completedTasksInPeriod = tasks.filter(t => {
+    if (t.status !== 'done') return false;
+    const d = t.completed_at ? String(t.completed_at).slice(0, 10) : t.due_date;
+    return !d || (d >= from && d <= to);
+  }).length;
+  const activeAccounts = accounts.filter(a => a.active !== false).length;
 
   const content = summarizeActivities(acts);
   const metrics = summarizeMetrics(mets);
@@ -711,18 +733,28 @@ async function buildDynamicReportData(token, { clientId, clientName, platform, f
   }
 
   const report = {
+    data_source: 'Internal CRM database',
+    timezone: 'Asia/Karachi',
     report_type: periodType,
     period_label: label,
     from,
     to,
+    ...(platform ? { platform_filter: platform } : {}),
     scope: client ? 'client' : 'all_clients',
     ...(client ? { client: { id: client.id, name: client.name, platforms: client.platforms } } : { total_clients: clients.length }),
     recorded_content: content,
     recorded_metrics: metrics,
+    tasks_summary: {
+      pending_tasks: pendingTasks,
+      completed_tasks_in_period: completedTasksInPeriod,
+      total_tasks: tasks.length,
+    },
+    active_platform_accounts: activeAccounts,
+    unavailable_modules: ['orders'],
     ...(followerSummary ? { follower_summary: followerSummary } : {}),
     ...(highestViewsDay ? { highest_views_day: highestViewsDay } : {}),
     ...(dailyBreakdown.length ? { daily_breakdown: dailyBreakdown.slice(-31) } : {}),
-    has_data: Object.keys(content).length > 0 || Object.keys(metrics).length > 0,
+    has_data: Object.keys(content).length > 0 || Object.keys(metrics).length > 0 || tasks.length > 0 || activeAccounts > 0,
   };
 
   if (!client) {

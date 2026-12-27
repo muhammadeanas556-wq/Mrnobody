@@ -184,7 +184,7 @@ const TOOL_DECLARATIONS = [
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
         all_clients: { type: 'BOOLEAN' },
-        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_30_days, last_week, month, last_month, year, all_time, or custom.' },
+        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_30_days, last_week, last_monday_to_next_sunday, month, last_month, year, all_time, or custom.' },
         platform: { type: 'STRING', description: 'Optional platform filter (e.g., instagram, facebook, tiktok, youtube).' },
         date: { type: 'STRING' },
         month: { type: 'STRING', description: 'YYYY-MM' },
