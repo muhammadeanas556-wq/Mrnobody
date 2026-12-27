@@ -771,7 +771,7 @@ function showLogin(){bootDone();$('#admin').hidden=true;$('#portal').hidden=true
 }
 
 /* ================= admin shell & routing ================= */
-const TABS=[['overview','Overview','grid'],['activity','Activity history','clock'],['performance','Performance','pulse'],['reports','Reports','file'],['analytics','Analytics','chart'],['audit','Audit log','shield']];
+const TABS=[['overview','Overview','grid'],['activity','Activity history','clock'],['performance','Performance','pulse'],['tasks','Tasks','file'],['reports','Reports','file'],['analytics','Analytics','chart'],['audit','Audit log','shield']];
 let AFTER=[];
 function showAdmin(){bootDone();$('#login').hidden=true;$('#portal').hidden=true;$('#admin').hidden=false}
 const NAV=[['dash','#overview','Dashboard','grid'],['clients','#clients','Add Client','uplus'],['access','#access','Client Access','key']];
@@ -1099,7 +1099,65 @@ function vAudit(){const f=UI.au;if(ensureLogs())return`<div class="card"><div cl
  return`<div class="card"><div class="ch"><h2>Audit log</h2><span class="pill">${fmt(L.length)}</span><p class="sub">Every add, edit and delete is recorded with who did it and when. The log itself cannot be edited.</p></div>
  <div class="filters" id="auf"><label>Action<select data-f="action">${opt('','All actions',f.action)}${acts.map(a=>opt(a,a,f.action)).join('')}</select></label><label>Client<select data-f="client">${clientOpts(f.client)}</select></label></div>
  ${L.length?`<table class="tbl stack"><thead><tr><th>Date & time</th><th>Admin</th><th>Action</th><th>Record</th><th>Client</th><th>Platform</th><th>Details</th></tr></thead><tbody>${L.slice(0,f.lim).map(l=>{const c=cById(l.clientId);return`<tr><td style="white-space:nowrap">${tLabel(l.ts)}</td><td>${esc(l.admin)}</td><td><span class="pill ${cls[l.action]||''}">${esc(l.action)}</span></td><td>${esc(l.entity)}</td><td>${esc(c?c.name:(l.clientId?'Deleted client':'—'))}</td><td>${l.platform&&PL[l.platform]?`<span class="cell-p">${pIcon(l.platform,18)}${PL[l.platform].n}</span>`:'—'}</td><td>${esc(l.details)}</td></tr>`}).join('')}</tbody></table>${L.length>f.lim?`<div class="more"><button class="btn" data-act="moreAu">Show more</button></div>`:''}`:'<div class="empty">No log entries match.</div>'}</div>`}
-const VIEWS={clients:vClients,access:vAccess,overview:vOverview,activity:vActivity,performance:vPerformance,reports:vReports,analytics:vAnalytics,audit:vAudit};
+/* ================= tasks (uses existing public.tasks table via /api/crm) ================= */
+let CRM_TASKS={loading:false,loaded:false,rows:[],status:'pending',timeframe:'',client:''};
+async function crmApiCall(action,args={}){
+ const tok=await aiToken();if(!tok)throw new Error('Sign in required.');
+ const r=await fetch('/api/crm',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({action,args})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.error||'CRM request failed');
+ return j.data;
+}
+async function loadCrmTasks(force=false){
+ if(MODE!=='cloud'||CRM_TASKS.loading)return;
+ if(CRM_TASKS.loaded&&!force)return;
+ CRM_TASKS.loading=true;
+ try{
+  const data=await crmApiCall('get_tasks',{status:CRM_TASKS.status||'pending',...(CRM_TASKS.timeframe?{timeframe:CRM_TASKS.timeframe}:{}),...(CRM_TASKS.client?{client_id:CRM_TASKS.client}:{})});
+  CRM_TASKS.rows=(data&&data.tasks)||[];CRM_TASKS.loaded=true;
+ }catch(e){toast(e.message,'bad')}
+ finally{CRM_TASKS.loading=false;if(UI.route==='tasks')refresh()}
+}
+function mCrmTask(){
+ const cOpts=`<option value="">General (no client)</option>`+S.clients.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+ const w=modal({title:'New task',body:`<form id="tkf">
+  <div class="f"><span>Title *</span><input name="title" required maxlength="200" placeholder="e.g. Prepare next month's content strategy"></div>
+  <div class="f"><span>Client</span><select name="client_id">${cOpts}</select></div>
+  <div class="two" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <div class="f"><span>Due date</span><input type="date" name="due_date"></div>
+   <div class="f"><span>Priority</span><select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div>
+  </div>
+  <div class="f"><span>Details</span><textarea name="details" rows="2" maxlength="1000"></textarea></div>
+  <div class="err" id="tkerr"></div></form>`,
+  foot:`<button class="btn" data-x>Cancel</button><button class="btn pri" id="tkSave">Save task</button>`});
+ $('#tkSave',w.el).onclick=async()=>{
+  const F=$('#tkf',w.el),err=$('#tkerr',w.el);err.textContent='';
+  const title=F.title.value.trim();if(title.length<2){err.textContent='Enter a task title.';return}
+  const btn=$('#tkSave',w.el);busy(btn,true);
+  try{
+   await crmApiCall('create_task',{title,client_id:F.client_id.value||undefined,due_date:F.due_date.value||undefined,priority:F.priority.value,details:F.details.value.trim()||undefined});
+   w.close();toast('Task saved','ok');loadCrmTasks(true);
+  }catch(e){err.textContent=e.message}finally{busy(btn,false)}
+ };
+}
+function vTasks(){
+ if(MODE!=='cloud')return`<div class="card"><div class="ch"><h2>Tasks &amp; Upcoming Work</h2></div><div class="empty">Connect to Supabase cloud mode to manage CRM tasks.</div></div>`;
+ if(!CRM_TASKS.loaded&&!CRM_TASKS.loading)setTimeout(()=>loadCrmTasks(false),10);
+ const rows=CRM_TASKS.rows;
+ AFTER.push(()=>{
+  const add=$('#tkAddBtn');if(add)add.onclick=mCrmTask;
+  const st=$('#tkStF');if(st)st.onchange=()=>{CRM_TASKS.status=st.value;loadCrmTasks(true)};
+  const tf=$('#tkTfF');if(tf)tf.onchange=()=>{CRM_TASKS.timeframe=tf.value;loadCrmTasks(true)};
+  const cl=$('#tkClF');if(cl)cl.onchange=()=>{CRM_TASKS.client=cl.value;loadCrmTasks(true)};
+  $$('[data-tkdone]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await crmApiCall('update_task_status',{task_id:b.dataset.tkdone,status:'done'});toast('Task completed','ok');loadCrmTasks(true)}catch(e){toast(e.message,'bad');b.disabled=false}});
+ });
+ return`<div class="card"><div class="ch"><h2>Tasks &amp; Upcoming Work</h2><span class="pill">${fmt(rows.length)}</span><span class="sp"></span><button class="btn pri sm" id="tkAddBtn">+ Add task</button></div>
+ <div class="filters"><label>Status<select id="tkStF">${opt('pending','Pending (Open / In progress)',CRM_TASKS.status)}${opt('open','Open',CRM_TASKS.status)}${opt('in_progress','In progress',CRM_TASKS.status)}${opt('done','Completed',CRM_TASKS.status)}${opt('all','All',CRM_TASKS.status)}</select></label>
+ <label>Timeframe<select id="tkTfF">${opt('','Any due date',CRM_TASKS.timeframe)}${opt('overdue','Overdue',CRM_TASKS.timeframe)}${opt('today','Today',CRM_TASKS.timeframe)}${opt('this_week','This week',CRM_TASKS.timeframe)}${opt('next_week','Next week',CRM_TASKS.timeframe)}${opt('this_month','This month',CRM_TASKS.timeframe)}${opt('next_month','Next month',CRM_TASKS.timeframe)}</select></label>
+ <label>Client<select id="tkClF">${clientOpts(CRM_TASKS.client)}</select></label></div>
+ ${CRM_TASKS.loading?'<div class="empty">Loading tasks…</div>':rows.length?`<table class="tbl stack"><thead><tr><th>Task</th><th>Client</th><th>Due date</th><th>Priority</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(t=>{const c=t.client_id?cById(t.client_id):null;return`<tr><td><b>${esc(t.title)}</b>${t.details?`<div style="font-size:12px;color:var(--mut)">${esc(t.details)}</div>`:''}</td><td>${c?esc(c.name):'General'}</td><td>${t.due_date?esc(t.due_date):'—'}</td><td><span class="pill">${esc(t.priority)}</span></td><td><span class="pill ${t.status==='done'?'ok':''}">${esc(t.status)}</span></td><td>${t.status!=='done'?`<button class="btn sm" data-tkdone="${esc(t.id)}">Mark done</button>`:''}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No tasks match these filters. Ask JARVIS or click "+ Add task" to create one.</div>'}</div>`;
+}
+const VIEWS={clients:vClients,access:vAccess,overview:vOverview,activity:vActivity,performance:vPerformance,tasks:vTasks,reports:vReports,analytics:vAnalytics,audit:vAudit};
 
 /* ================= navigation context helper ================= */
 function currentNavContext(){
@@ -1464,13 +1522,15 @@ const JSTATE_LBL={
  idle:'Idle',initializing:'Initializing',requesting_permission:'Mic Permission',
  wake_listening:'Listening',wake_detected:'Wake Detected',command_listening:'Listening',
  recording:'RECORDING',paused:'Paused',processing_audio:'FINALIZING AUDIO',transcribing:'TRANSCRIBING',
- understanding:'UNDERSTANDING',processing:'EXECUTING TASKS',speaking:'SPEAKING',interrupted:'Interrupted',error:'ERROR',completed:'COMPLETED'
+ understanding:'UNDERSTANDING',processing:'GENERATING RESPONSE',response_ready:'RESPONSE READY',
+ speech_generating:'SPEECH GENERATING',speaking:'SPEAKING',speech_queued:'SPEECH QUEUED',
+ interrupted:'INTERRUPTED BY USER',error:'ERROR',speech_error:'SPEECH ERROR',completed:'COMPLETED'
 };
 const AI={
  open:false,el:null,history:[],messages:[],muted:false,state:'idle',
  activeClient:null,wakeOn:false,sensitivity:localStorage.getItem(JSENS_KEY)||'normal',
  silenceMs:(()=>{const v=localStorage.getItem(JSIL_KEY);return(v===null||v==='')?3000:Number(v)})(), // 3000ms (3s) or 0 (Manual only)
- micStream:null,rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
+ micStream:null,rec:null,recActive:false,wakePlaybackRec:null,restartTimer:0,silenceTimer:0,speakWatchdog:0,speakSessionId:0,lastSpokenText:'',
  longMode:false,longPaused:false,longBuf:'',longInterim:'',longStartMs:0,longElapsedMs:0,longTimerIv:0,
  mediaRec:null,audioChunks:[],audioMime:'audio/webm',lastSpeechAt:0,hasHeardSpeech:false,autoFinishIv:0,lastFailedAudio:null,
  vadCtx:null,vadSrc:null,vadIv:0,
@@ -1547,7 +1607,51 @@ function jStopRec(){
   try{r.abort()}catch(e){try{r.stop()}catch(x){}}
  }
 }
+function jStopPlaybackWakeMonitor(){
+ if(AI.wakePlaybackRec){
+  const r=AI.wakePlaybackRec;AI.wakePlaybackRec=null;
+  r.onresult=r.onerror=r.onend=null;
+  try{r.abort()}catch(e){try{r.stop()}catch(x){}}
+ }
+}
+function jStartPlaybackWakeMonitor(){
+ jStopPlaybackWakeMonitor();
+ if(!AI.wakeOn&&AI.diag.perm!=='granted')return;
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR||document.hidden)return;
+ const isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'');
+ try{
+  const r=new SR();
+  r.continuous=!isMobile;r.interimResults=true;r.maxAlternatives=1;r.lang='en-US';
+  AI.wakePlaybackRec=r;
+  r.onresult=e=>{
+   if(AI.wakePlaybackRec!==r)return;
+   let txt='';
+   for(let i=e.resultIndex;i<e.results.length;i++)txt+=' '+(e.results[i][0]&&e.results[i][0].transcript||'');
+   const hit=jMatchWake(txt.trim());
+   if(!hit)return;
+   jLog('Playback interrupted by wake word "Jarvis"');
+   aiStopAudio(true);
+   const tr=String(hit.trailing||'').trim().toLowerCase();
+   if(/^(stop|be quiet|shut up|quiet)$/i.test(tr)){
+    if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');
+   }else{
+    const seed=/^(listen|listen to me)$/i.test(tr)?'':hit.trailing;
+    jStartLongRec(seed);
+   }
+  };
+  r.onerror=()=>{};
+  r.onend=()=>{
+   if(AI.wakePlaybackRec===r&&(AI.state==='speaking'||AI.state==='speech_queued'||AI.state==='speech_generating')){
+    setTimeout(()=>{if(AI.wakePlaybackRec===r)try{r.start()}catch(e){}},150);
+   }
+  };
+  r.start();
+ }catch(e){}
+}
 function aiStopAudio(userInterrupt=false){
+ AI.speakSessionId++;
+ jStopPlaybackWakeMonitor();
  clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;
  if(AI.audio){try{AI.audio.pause();AI.audio.currentTime=0}catch(e){}AI.audio=null}
  if(window.speechSynthesis){try{window.speechSynthesis.cancel()}catch(e){}}
@@ -1555,8 +1659,7 @@ function aiStopAudio(userInterrupt=false){
  AI.diag.lastTts=userInterrupt?'interrupted':'stopped';
  if(userInterrupt){
   jLog('TTS interrupted by user');
-  if(AI.state==='speaking')jSetState('interrupted');
-  if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle');
+  jSetState('interrupted','Interrupted by user',false);
  }
 }
 function aiUpdateCtxBar(){
@@ -1582,8 +1685,9 @@ function aiRenderMsgs(){
   if(m.kind==='err')return`<div class="ai-msg err">${esc(m.text)}${m.canRetryTranscribe&&AI.lastFailedAudio?`<div style="margin-top:8px"><button type="button" class="btn sm" data-retry-transcribe="1">Retry Transcription</button></div>`:''}</div>`;
   let extra='';
   if(m.savedRecords&&m.savedRecords.length){extra+=m.savedRecords.map(sr=>{const items=[];if(sr.saved_data&&sr.saved_data.content)Object.entries(sr.saved_data.content).forEach(([k,v])=>items.push(`${k}: ${fmt(v)}`));if(sr.saved_data)for(const k of ['views','reach','new_followers','followers_total','likes','comments','shares','er']){if(sr.saved_data[k]!=null)items.push(`${k.replace('_',' ')}: ${k==='er'?sr.saved_data[k]+'%':fmt(sr.saved_data[k])}`)}return`<div class="ai-card ok"><b>✓ Confirmed in database · ${esc(sr.client.name)} (${esc(sr.date)})</b><div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div></div>`}).join('')}
-  if(m.report){const r=m.report,items=[];if(r.recorded_content)Object.entries(r.recorded_content).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${fmt(v)}`));if(r.recorded_metrics)Object.entries(r.recorded_metrics).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${k==='avg_engagement_rate'?v+'%':fmt(v)}`));extra+=`<div class="ai-card"><b>Report · ${esc(r.client?r.client.name:'All clients')} (${esc(r.period_label||r.from)})</b>${items.length?`<div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'<span>No recorded data in this period.</span>'}${r.ui_report?`<div style="margin-top:8px"><button type="button" class="btn sm" data-airep="${idx}">Open in Reports</button></div>`:''}</div>`}
+  if(m.report){const r=m.report,items=[];if(r.recorded_content)Object.entries(r.recorded_content).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${fmt(v)}`));if(r.recorded_metrics)Object.entries(r.recorded_metrics).forEach(([k,v])=>items.push(`${k.replace('_',' ')}: ${k==='avg_engagement_rate'?v+'%':fmt(v)}`));if(r.follower_summary){const fs=r.follower_summary;items.push(`followers: ${fmt(fs.beginning_followers)} → ${fmt(fs.ending_followers)} (${fs.net_change>=0?'+':''}${fmt(fs.net_change)})`)}if(r.highest_views_day)items.push(`peak views: ${fmt(r.highest_views_day.views)} (${r.highest_views_day.date})`);const dbRows=Array.isArray(r.daily_breakdown)&&r.daily_breakdown.length?`<div style="margin-top:8px;font-size:11.5px;opacity:.9"><b>Daily Breakdown</b>${r.daily_breakdown.slice(-7).map(d=>{const p=[];if(d.content)Object.entries(d.content).forEach(([k,v])=>p.push(`${v} ${k.replace('_',' ')}`));if(d.metrics)Object.entries(d.metrics).forEach(([k,v])=>p.push(`${k.replace('_',' ')}: ${fmt(v)}`));return`<div>• <b>${esc(d.date)}</b>: ${esc(p.join(', '))}</div>`}).join('')}</div>`:'';extra+=`<div class="ai-card"><b>Report · ${esc(r.client?r.client.name:'All clients')} (${esc(r.period_label||r.from)}${r.from&&r.to&&r.from!==r.to?` · ${esc(r.from)} to ${esc(r.to)}`:''})</b>${items.length?`<div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'<span>No recorded data in this period.</span>'}${dbRows}${r.ui_report?`<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" data-airep="${idx}">Open in Reports</button><button type="button" class="btn sm" data-aipdf="${idx}">Download PDF</button></div>`:''}</div>`}
   if(m.planSteps&&m.planSteps.length){extra+=`<div class="ai-card"><b>Execution Plan (${m.planSteps.filter(s=>s.status==='COMPLETED').length}/${m.planSteps.length} completed)</b>${m.planSteps.map(s=>`<div style="margin-top:3px">${s.status==='COMPLETED'?'✓':'✕'} ${s.step}. ${esc(s.action)}${s.error?' — '+esc(s.error):''}</div>`).join('')}</div>`}
+  if(m.speechFailed){extra+=`<div style="margin-top:6px"><button type="button" class="btn sm" data-retry-speak="${idx}">Retry Playback</button></div>`}
   return`<div class="ai-msg ${m.role==='user'?'u':'a'}">${esc(m.text)}${extra}</div>`;
  }).join('');box.scrollTop=box.scrollHeight;
 }
@@ -1640,37 +1744,68 @@ function jChime(){
   osc.connect(g);g.connect(AI._ac.destination);osc.start(now);osc.stop(now+0.15);
  }catch(e){}
 }
-function jChunkSpeech(text){
+function jChunkSpeech(text,maxLen=180){
  const clean=String(text||'').replace(/\s+/g,' ').trim();
- if(clean.length<=180)return[clean];
+ if(!clean)return[];
+ if(clean.length<=maxLen)return[clean];
  const sents=clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[clean];
  const chunks=[];let cur='';
  for(const s of sents){
-  if((cur+' '+s).trim().length>190&&cur){chunks.push(cur.trim());cur=s}
-  else cur=(cur+' '+s).trim();
+  const st=s.trim();
+  if(!st)continue;
+  if(st.length>maxLen){
+   if(cur){chunks.push(cur.trim());cur=''}
+   const words=st.split(/\s+/);let wcur='';
+   for(const w of words){
+    if((wcur+' '+w).trim().length>maxLen&&wcur){chunks.push(wcur.trim());wcur=w}
+    else wcur=(wcur+' '+w).trim();
+   }
+   if(wcur)cur=wcur;
+   continue;
+  }
+  if((cur+' '+st).trim().length>maxLen&&cur){chunks.push(cur.trim());cur=st}
+  else cur=(cur+' '+st).trim();
  }
  if(cur)chunks.push(cur.trim());
- return chunks.slice(0,5);
+ return chunks; // Preserve ALL chunks from start to finish — never truncate!
 }
-/* Reliable multi-chunk TTS with Chromium cancel-delay fix, onstart verification, default-voice retry & autoplay notice */
-function jSpeakBrowser(text,onDone){
+/* Reliable full-length multi-chunk TTS with per-chunk watchdog, barge-in monitor, & error recovery */
+function jSpeakBrowser(text,onDone,msgIdx=-1){
  if(!window.speechSynthesis){
   AI.diag.lastTts='unsupported';jLog('TTS unsupported in browser');
   onDone&&onDone();return;
  }
- const chunks=jChunkSpeech(text);
+ const sid=AI.speakSessionId;
+ const chunks=jChunkSpeech(text,180);
+ if(!chunks.length){onDone&&onDone();return}
  let idx=0,finished=false,retriedDefault=false;
  const finish=reason=>{
   if(finished)return;finished=true;
   clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;
+  jStopPlaybackWakeMonitor();
   if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}
   AI.diag.lastTts=reason||'done';
   jLog('TTS '+AI.diag.lastTts);
+  if(reason==='blocked'||(reason&&reason.startsWith('err:'))){
+   jSetState('speech_error','Speech playback error — tap Retry Playback',false);
+   if(msgIdx>=0&&AI.messages[msgIdx]){AI.messages[msgIdx].speechFailed=true;aiRenderMsgs()}
+  }
   onDone&&onDone();
  };
+ const resetChunkWatchdog=partLen=>{
+  clearTimeout(AI.speakWatchdog);
+  const ms=Math.max(15000,partLen*150+5000);
+  AI.speakWatchdog=setTimeout(()=>{
+   if(AI.speakSessionId!==sid||finished)return;
+   jLog('Chunk watchdog — advancing');
+   try{window.speechSynthesis.cancel()}catch(e){}
+   idx++;speakNext(retriedDefault);
+  },ms);
+ };
  const speakNext=(forceDefault=false)=>{
-  if(finished)return;
+  if(finished||AI.speakSessionId!==sid)return;
   if(idx>=chunks.length){finish('ended');return}
+  if(idx>0)jSetState('speech_queued',`Speaking part ${idx+1} of ${chunks.length}…`,false);
   const part=chunks[idx];
   const u=new SpeechSynthesisUtterance(part);
   const v=forceDefault?null:pickJarvisBrowserVoice();
@@ -1678,7 +1813,7 @@ function jSpeakBrowser(text,onDone){
   u.lang=(v&&v.lang)||'en-GB';u.rate=1.02;u.pitch=0.95;u.volume=1;
   let started=false;
   const startTimer=setTimeout(()=>{
-   if(started||finished)return;
+   if(started||finished||AI.speakSessionId!==sid)return;
    if(!retriedDefault){
     retriedDefault=true;jLog('TTS voice stalled — retrying default OS voice');
     try{window.speechSynthesis.cancel()}catch(e){}
@@ -1688,11 +1823,23 @@ function jSpeakBrowser(text,onDone){
     toast('Browser blocked audio playback — tap "Test Voice" once to enable JARVIS audio.','bad');
     finish('blocked');
    }
-  },1400);
-  u.onstart=()=>{started=true;clearTimeout(startTimer);AI.diag.lastTts='speaking:'+(v?v.name.slice(0,18):'default');jRenderDiag()};
-  u.onend=()=>{clearTimeout(startTimer);idx++;speakNext(forceDefault)};
+  },1800);
+  u.onstart=()=>{
+   started=true;clearTimeout(startTimer);
+   if(AI.speakSessionId!==sid)return;
+   jSetState('speaking',chunks.length>1?`JARVIS is speaking (${idx+1}/${chunks.length})…`:'JARVIS is speaking…',false);
+   AI.diag.lastTts='speaking:'+(v?v.name.slice(0,18):'default');
+   resetChunkWatchdog(part.length);
+   jRenderDiag();
+  };
+  u.onend=()=>{
+   clearTimeout(startTimer);clearTimeout(AI.speakWatchdog);
+   if(AI.speakSessionId!==sid||finished)return;
+   idx++;speakNext(forceDefault);
+  };
   u.onerror=e=>{
-   clearTimeout(startTimer);
+   clearTimeout(startTimer);clearTimeout(AI.speakWatchdog);
+   if(AI.speakSessionId!==sid||finished)return;
    const err=e&&e.error||'unknown';
    if(err==='interrupted'||err==='canceled'){finish('canceled');return}
    if(!retriedDefault){retriedDefault=true;jLog('TTS err:'+err+' — retrying default');setTimeout(()=>speakNext(true),80)}
@@ -1705,9 +1852,7 @@ function jSpeakBrowser(text,onDone){
  };
  if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
  jSetState('speaking','JARVIS is speaking…',false);
- const totalWatch=Math.max(2500,Math.min(22000,text.length*90+2000));
- AI.speakWatchdog=setTimeout(()=>{try{window.speechSynthesis.cancel()}catch(e){}finish('watchdog')},totalWatch);
- // Chromium bug fix: if cancel() is needed, wait 60ms before speak() so the new utterance is never silently dropped
+ jStartPlaybackWakeMonitor();
  if(window.speechSynthesis.speaking||window.speechSynthesis.pending){
   try{window.speechSynthesis.cancel()}catch(e){}
   setTimeout(()=>speakNext(false),65);
@@ -1715,30 +1860,46 @@ function jSpeakBrowser(text,onDone){
   speakNext(false);
  }
 }
-async function aiSpeak(text,onDone){
+async function aiSpeak(text,onDone,msgIdx=-1){
  if(AI.muted||!text){onDone&&onDone();return}
- jStopRec(); // Never overlap mic capture with TTS playback
+ jStopRec();
  aiStopAudio(false);
+ AI.lastSpokenText=text;
+ const sid=AI.speakSessionId;
  if(MODE==='cloud'&&CFG&&CFG.customVoiceReady){
-  let finished=false;
-  const done=()=>{if(finished)return;finished=true;clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}onDone&&onDone()};
+  const chunks=jChunkSpeech(text,850);
+  let idx=0,finished=false;
+  const done=()=>{if(finished)return;finished=true;clearTimeout(AI.speakWatchdog);AI.speakWatchdog=0;jStopPlaybackWakeMonitor();if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=true}onDone&&onDone()};
   try{
    const tok=await aiToken();
-   if(tok){
-    const r=await fetch('/api/jarvis-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
-    if(r.ok&&r.status===200){
-     const blob=await r.blob();const u=URL.createObjectURL(blob);const a=new Audio(u);AI.audio=a;
-     if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
-     jSetState('speaking','JARVIS is speaking…',false);AI.diag.lastTts='custom-mp3';
-     AI.speakWatchdog=setTimeout(()=>{try{a.pause()}catch(e){}URL.revokeObjectURL(u);AI.audio=null;done()},20000);
-     a.onended=()=>{URL.revokeObjectURL(u);AI.audio=null;done()};
-     a.onerror=()=>{URL.revokeObjectURL(u);AI.audio=null;jSpeakBrowser(text,done)};
-     await a.play();return;
+   if(tok&&AI.speakSessionId===sid){
+    jStartPlaybackWakeMonitor();
+    if(AI.el){const sb=$('#aiStop',AI.el);if(sb)sb.hidden=false}
+    while(idx<chunks.length&&AI.speakSessionId===sid){
+     jSetState(idx===0?'speech_generating':'speech_queued',chunks.length>1?`Generating speech (${idx+1}/${chunks.length})…`:'Generating speech…',false);
+     const r=await fetch('/api/jarvis-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text:chunks[idx]})});
+     if(!r.ok||r.status!==200)throw new Error('Custom TTS HTTP '+r.status);
+     const blob=await r.blob();
+     if(AI.speakSessionId!==sid){done();return}
+     const u=URL.createObjectURL(blob);
+     await new Promise((res,rej)=>{
+      const a=new Audio(u);AI.audio=a;
+      jSetState('speaking',chunks.length>1?`JARVIS is speaking (${idx+1}/${chunks.length})…`:'JARVIS is speaking…',false);
+      AI.diag.lastTts='custom-mp3';
+      AI.speakWatchdog=setTimeout(()=>{try{a.pause()}catch(e){}URL.revokeObjectURL(u);AI.audio=null;res()},Math.max(20000,chunks[idx].length*140+5000));
+      a.onended=()=>{clearTimeout(AI.speakWatchdog);URL.revokeObjectURL(u);AI.audio=null;res()};
+      a.onerror=()=>{clearTimeout(AI.speakWatchdog);URL.revokeObjectURL(u);AI.audio=null;rej(new Error('Audio playback error'))};
+      a.play().catch(rej);
+     });
+     idx++;
     }
+    if(AI.speakSessionId===sid){done();return}
    }
-  }catch(e){}
+  }catch(e){
+   jLog('Custom TTS fallback to browser: '+(e&&e.message));
+  }
  }
- jSpeakBrowser(text,onDone);
+ if(AI.speakSessionId===sid)jSpeakBrowser(text,onDone,msgIdx);
 }
 /* User-controlled speech & listening voice commands (never cancels running DB operations!) */
 function jHandleVoiceControl(txt){
@@ -1822,20 +1983,23 @@ async function aiSend(text,{fromVoice=false}={}){
   AI.history.push({role:'user',text},{role:'model',text:j.reply||''});
   if(AI.history.length>16)AI.history=AI.history.slice(-16);
   if(j.activeClient&&j.activeClient.id)AI.activeClient=j.activeClient;
-  AI.messages.push({role:'model',text:j.reply||'Done, Sir.',savedRecords:j.savedRecords||[],report:j.report||null,planSteps:j.planSteps||[]});
+  const msgIdx=AI.messages.length;
+  AI.messages.push({role:'model',text:j.reply||'Done, Sir.',spokenText:j.spokenReply||j.reply||'',savedRecords:j.savedRecords||[],report:j.report||null,planSteps:j.planSteps||[]});
+  jSetState('response_ready','Response ready',false);
   aiRenderMsgs();aiUpdateCtxBar();
-  if(j.mutating){loadCloud().then(()=>refresh()).catch(()=>{})}
+  if(j.mutating){loadCloud().then(()=>refresh()).catch(()=>{});if(typeof CRM_TASKS!=='undefined'){CRM_TASKS.loaded=false;if(UI.route==='tasks')loadCrmTasks(true)}}
   if(j.task&&j.task.taskId){AI.tasks.unshift(j.task);if(AI.tasks.length>25)AI.tasks.pop();jSaveTasks();jRenderTasks()}
   if(j.notification&&j.notification.title){toast(j.notification.title,j.notification.kind||'ok')}
   if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
   const afterReply=()=>{
+   if(AI.state==='interrupted'||AI.state==='recording')return;
    if(AI.wakeOn){
     jStartEngine('wake_listening');
    }else{
     jSetState('completed');setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1200);
    }
   };
-  if(j.spokenReply&&!AI.muted)aiSpeak(j.spokenReply,afterReply);
+  if(j.spokenReply&&!AI.muted)aiSpeak(j.spokenReply,afterReply,msgIdx);
   else afterReply();
  }catch(e){
   const timedOut=e&&e.name==='AbortError'&&AI.reqAbort===ac;
@@ -2187,19 +2351,13 @@ function jPauseResumeLongRec(){
   jUpdateRecBar();jStartLongSegment();
  }
 }
-async function jTranscribeAudioChunks(chunks,mime){
- const tok=await aiToken();if(!tok)throw new Error('Sign in required for audio transcription.');
- const nav=currentNavContext();
- const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
- const knownClients=(S&&Array.isArray(S.clients))?S.clients.map(c=>c.name).filter(Boolean).slice(0,50):[];
+function jBuildAudioSegments(chunks,mime){
  const totalSize=chunks.reduce((s,c)=>s+c.size,0);
- const MAX_SEG=2.8*1024*1024;
+ const MAX_SEG=650*1024; // 650 KB per segment keeps uploads & Gemini transcription fast (<10s)
  const segments=[];
  if(totalSize<=MAX_SEG){
-  // Keep entire recording in ONE header-complete container so no chunks are headerless
   segments.push(new Blob(chunks,{type:mime}));
  }else{
-  // For ultra-long (>2.8MB) recordings, keep chunks[0] init header on each segment and deduplicate via previousContext
   const initChunk=chunks[0];
   let cur=[initChunk],curSize=initChunk.size;
   for(let i=1;i<chunks.length;i++){
@@ -2209,15 +2367,51 @@ async function jTranscribeAudioChunks(chunks,mime){
   }
   if(cur.length>1||segments.length===0)segments.push(new Blob(cur,{type:mime}));
  }
- let combined='';
- for(let i=0;i<segments.length;i++){
+ return segments;
+}
+async function jTranscribeSegments(segments,mime,startIdx=0,priorTexts=[]){
+ const tok=await aiToken();if(!tok)throw new Error('Sign in required for audio transcription.');
+ const nav=currentNavContext();
+ const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
+ const knownClients=(S&&Array.isArray(S.clients))?S.clients.map(c=>c.name).filter(Boolean).slice(0,50):[];
+ const texts=priorTexts.slice();
+ for(let i=startIdx;i<segments.length;i++){
   jSetState('transcribing',segments.length>1?`Transcribing audio segment ${i+1} of ${segments.length}…`:'Transcribing bilingual audio (English / Urdu)…',false);
   const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||'').split(',')[1]||'');fr.onerror=rej;fr.readAsDataURL(segments[i])});
-  const r=await fetch('/api/jarvis-transcribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime,previousContext:combined.slice(-200),activeClientName,knownClients})});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.error||`Transcription failed on segment ${i+1} (HTTP ${r.status})`);
-  if(j.transcript)combined=jAppendSegment(combined,j.transcript);
+  const prevJoined=texts.join(' ').trim();
+  let lastSegErr=null;
+  let segOk=false;
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const r=await fetch('/api/jarvis-transcribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime,previousContext:prevJoined.slice(-200),activeClientName,knownClients})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+     const err=new Error(j.error||`Transcription failed on segment ${i+1} (HTTP ${r.status})`);
+     err.status=r.status;
+     throw err;
+    }
+    if(j.transcript)texts[i]=j.transcript.trim();
+    else texts[i]='';
+    segOk=true;
+    break;
+   }catch(err){
+    lastSegErr=err;
+    if(attempt===0&&(err.status===502||err.status===503||err.status===504||!err.status)){
+     await new Promise(r=>setTimeout(r,600));
+     continue;
+    }
+    break;
+   }
+  }
+  if(!segOk){
+   const e=lastSegErr||new Error(`Transcription failed on segment ${i+1}`);
+   e.failedIndex=i;
+   e.partialTexts=texts;
+   throw e;
+  }
  }
+ let combined='';
+ for(const t of texts){if(t)combined=jAppendSegment(combined,t)}
  return combined.trim();
 }
 async function jFinishLongRec(){
@@ -2248,13 +2442,14 @@ async function jFinishLongRec(){
 
  let finalTranscript='';
  if(MODE==='cloud'&&chunks.length&&CFG&&CFG.jarvisReady){
+  const segments=jBuildAudioSegments(chunks,AI.audioMime);
   try{
-   const serverTxt=await jTranscribeAudioChunks(chunks,AI.audioMime);
+   const serverTxt=await jTranscribeSegments(segments,AI.audioMime,0,[]);
    if(serverTxt)finalTranscript=seedPrefix&&!serverTxt.toLowerCase().startsWith(seedPrefix.slice(0,12).toLowerCase())?jAppendSegment(seedPrefix,serverTxt):serverTxt;
    AI.lastFailedAudio=null;
   }catch(e){
    jLog('Audio transcribe err: '+e.message);
-   AI.lastFailedAudio={chunks,mime:AI.audioMime,seedPrefix};
+   AI.lastFailedAudio={segments,mime:AI.audioMime,seedPrefix,failedIndex:e.failedIndex||0,partialTexts:e.partialTexts||[]};
    jSetState('error');
    AI.messages.push({kind:'err',text:'Could not transcribe audio: '+e.message,canRetryTranscribe:true});aiRenderMsgs();
    if(inp&&liveFallback)inp.value=liveFallback;
@@ -2272,10 +2467,10 @@ async function jFinishLongRec(){
  aiSend(finalTranscript,{fromVoice:true});
 }
 async function jRetryTranscription(){
- if(!AI.lastFailedAudio||!AI.lastFailedAudio.chunks||!AI.lastFailedAudio.chunks.length)return;
- const{chunks,mime,seedPrefix}=AI.lastFailedAudio;
+ if(!AI.lastFailedAudio||!AI.lastFailedAudio.segments||!AI.lastFailedAudio.segments.length)return;
+ const{segments,mime,seedPrefix,failedIndex,partialTexts}=AI.lastFailedAudio;
  try{
-  const serverTxt=await jTranscribeAudioChunks(chunks,mime);
+  const serverTxt=await jTranscribeSegments(segments,mime,failedIndex||0,partialTexts||[]);
   const finalTranscript=seedPrefix&&serverTxt&&!serverTxt.toLowerCase().startsWith(seedPrefix.slice(0,12).toLowerCase())?jAppendSegment(seedPrefix,serverTxt):serverTxt;
   if(!finalTranscript){toast('No speech detected in recording.','bad');jSetState('idle');return}
   AI.lastFailedAudio=null;
@@ -2284,6 +2479,7 @@ async function jRetryTranscription(){
   aiSend(finalTranscript,{fromVoice:true});
  }catch(e){
   jLog('Retry transcribe err: '+e.message);
+  AI.lastFailedAudio={segments,mime,seedPrefix,failedIndex:e.failedIndex||failedIndex||0,partialTexts:e.partialTexts||partialTexts||[]};
   jSetState('error');
   AI.messages.push({kind:'err',text:'Retry failed: '+e.message,canRetryTranscribe:true});aiRenderMsgs();
  }
@@ -2342,6 +2538,11 @@ function openAI(){
  $('#aiMsgs',ov).addEventListener('click',e=>{
   const rt=e.target.closest('[data-retry-transcribe]');if(rt){jRetryTranscription();return}
   const q=e.target.closest('[data-aiq]');if(q){aiSend(q.dataset.aiq,{fromVoice:false});return}
+  const rs=e.target.closest('[data-retry-speak]');if(rs){const idx=+rs.dataset.retrySpeak;const m=AI.messages[idx];if(m){m.speechFailed=false;aiRenderMsgs();aiSpeak(m.spokenText||m.text,()=>jSetState(AI.wakeOn?'wake_listening':'idle'),idx)}return}
+  const pb=e.target.closest('[data-aipdf]');if(pb){const m=AI.messages[+pb.dataset.aipdf];const ur=m&&m.report&&m.report.ui_report;if(!ur)return;
+   if(ur.period==='monthly'&&ur.client_id){Object.assign(UI.rep,{type:'cmr',client:ur.client_id,platform:'',period:'monthly',month:ur.month||ym(today())})}
+   else{Object.assign(UI.rep,{type:ur.client_id?(ur.period==='daily'?'daily':ur.period==='weekly'?'weekly':'individual'):'all',client:ur.client_id||'',platform:'',period:ur.period||'daily',date:ur.date||today(),month:ur.month||ym(today()),from:ur.from||today(),to:ur.to||today()})}
+   UI.lastRep=buildReport(cfgFromUI());runExport(pb,()=>exportPDF(UI.lastRep));return}
   const rb=e.target.closest('[data-airep]');if(rb){const m=AI.messages[+rb.dataset.airep];const ur=m&&m.report&&m.report.ui_report;if(!ur)return;
    if(ur.period==='monthly'&&ur.client_id){Object.assign(UI.rep,{type:'cmr',client:ur.client_id,platform:'',period:'monthly',month:ur.month||ym(today())})}
    else{Object.assign(UI.rep,{type:ur.client_id?(ur.period==='daily'?'daily':ur.period==='weekly'?'weekly':'individual'):'all',client:ur.client_id||'',platform:'',period:ur.period||'daily',date:ur.date||today(),month:ur.month||ym(today()),from:ur.from||today(),to:ur.to||today()})}

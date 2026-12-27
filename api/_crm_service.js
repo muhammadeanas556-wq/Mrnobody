@@ -84,6 +84,9 @@ function resolvePeriod(period, date, month, from, to) {
     const y = (date || today).slice(0, 4);
     return { from: `${y}-01-01`, to: `${y}-12-31`, label: `Year ${y}` };
   }
+  if (p === 'all' || p === 'all_time' || p === 'history') {
+    return { from: '2020-01-01', to: today, label: 'All recorded history' };
+  }
   const ym = (month && /^\d{4}-\d{2}$/.test(month)) ? month : (date && isValidDate(date) ? date.slice(0, 7) : today.slice(0, 7));
   const [a, b] = monthRange(ym);
   return { from: a, to: b, label: ym };
@@ -657,6 +660,48 @@ async function buildDynamicReportData(token, { clientId, clientName, from, to, l
   const content = summarizeActivities(acts);
   const metrics = summarizeMetrics(mets);
 
+  // Build daily breakdown, highest-views day, and beginning/ending follower snapshots
+  const datesSet = new Set();
+  for (const a of acts) if (a.date) datesSet.add(a.date);
+  for (const m of mets) if (m.period_from && m.period_from === m.period_to) datesSet.add(m.period_from);
+  const sortedDates = [...datesSet].sort();
+
+  const dailyBreakdown = [];
+  let highestViewsDay = null;
+  for (const d of sortedDates) {
+    const dActs = summarizeActivities(acts.filter(a => a.date === d));
+    const dMets = summarizeMetrics(mets.filter(m => m.period_from === d && m.period_to === d));
+    if (Object.keys(dActs).length > 0 || Object.keys(dMets).length > 0) {
+      dailyBreakdown.push({ date: d, content: dActs, metrics: dMets });
+      if (dMets.views !== undefined && (!highestViewsDay || dMets.views > highestViewsDay.views)) {
+        highestViewsDay = { date: d, views: dMets.views };
+      }
+    }
+  }
+
+  // Beginning & ending follower counts within the period (when snapshots exist)
+  const folSnapshots = mets
+    .filter(m => m.followers_total !== null && m.followers_total !== undefined && m.followers_total !== '')
+    .map(m => ({ date: m.period_to, platform: m.platform, total: Number(m.followers_total) }))
+    .filter(x => Number.isFinite(x.total))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  let followerSummary = null;
+  if (folSnapshots.length >= 2) {
+    const firstDate = folSnapshots[0].date;
+    const lastDate = folSnapshots[folSnapshots.length - 1].date;
+    if (firstDate !== lastDate) {
+      const beg = folSnapshots[0].total;
+      const end = folSnapshots[folSnapshots.length - 1].total;
+      followerSummary = {
+        beginning_followers: beg,
+        beginning_date: firstDate,
+        ending_followers: end,
+        ending_date: lastDate,
+        net_change: end - beg,
+      };
+    }
+  }
+
   const report = {
     report_type: periodType,
     period_label: label,
@@ -666,6 +711,9 @@ async function buildDynamicReportData(token, { clientId, clientName, from, to, l
     ...(client ? { client: { id: client.id, name: client.name, platforms: client.platforms } } : { total_clients: clients.length }),
     recorded_content: content,
     recorded_metrics: metrics,
+    ...(followerSummary ? { follower_summary: followerSummary } : {}),
+    ...(highestViewsDay ? { highest_views_day: highestViewsDay } : {}),
+    ...(dailyBreakdown.length ? { daily_breakdown: dailyBreakdown.slice(-31) } : {}),
     has_data: Object.keys(content).length > 0 || Object.keys(metrics).length > 0,
   };
 
@@ -690,7 +738,7 @@ async function buildDynamicReportData(token, { clientId, clientName, from, to, l
 
 async function getClientPerformance(ctx, args) {
   const r = resolvePeriod(args.period || 'month', args.date, args.month, args.from, args.to);
-  return buildDynamicReportData(ctx.token, {
+  const data = await buildDynamicReportData(ctx.token, {
     clientId: args.client_id || (!args.client_name && !args.all_clients ? ctx.activeClientId : null),
     clientName: args.client_name,
     from: r.from,
@@ -698,6 +746,7 @@ async function getClientPerformance(ctx, args) {
     label: r.label,
     periodType: args.period || 'custom',
   });
+  return { ...data, ui_report: { period: 'custom', from: r.from, to: r.to, date: r.to, client_id: data.client ? data.client.id : '' } };
 }
 
 async function generateDailyReport(ctx, args) {
@@ -742,15 +791,29 @@ async function generateMonthlyReport(ctx, args) {
 
 async function compareClientPerformance(ctx, args) {
   const today = pktToday();
-  const curYM = (args.month && /^\d{4}-\d{2}$/.test(args.month)) ? args.month : today.slice(0, 7);
-  const prevYM = prevMonthYM(curYM);
-  const [cFrom, cTo] = monthRange(curYM);
-  const [pFrom, pTo] = monthRange(prevYM);
-
+  const isWeekly = String(args.period || '').toLowerCase() === 'week' || String(args.period || '').toLowerCase() === 'weekly';
   const clientId = args.all_clients ? null : (args.client_id || (!args.client_name ? ctx.activeClientId : null));
+
+  let cFrom, cTo, cLabel, pFrom, pTo, pLabel, pType;
+  if (isWeekly) {
+    [cFrom, cTo] = weekRange(args.date || today);
+    [pFrom, pTo] = weekRange(addDays(args.date || today, -7));
+    cLabel = `Week ${cFrom} to ${cTo}`;
+    pLabel = `Week ${pFrom} to ${pTo}`;
+    pType = 'weekly';
+  } else {
+    const curYM = (args.month && /^\d{4}-\d{2}$/.test(args.month)) ? args.month : today.slice(0, 7);
+    const prevYM = prevMonthYM(curYM);
+    [cFrom, cTo] = monthRange(curYM);
+    [pFrom, pTo] = monthRange(prevYM);
+    cLabel = curYM;
+    pLabel = prevYM;
+    pType = 'monthly';
+  }
+
   const [cur, prev] = await Promise.all([
-    buildDynamicReportData(ctx.token, { clientId, clientName: args.all_clients ? null : args.client_name, from: cFrom, to: cTo, label: curYM, periodType: 'monthly' }),
-    buildDynamicReportData(ctx.token, { clientId, clientName: args.all_clients ? null : args.client_name, from: pFrom, to: pTo, label: prevYM, periodType: 'monthly' }),
+    buildDynamicReportData(ctx.token, { clientId, clientName: args.all_clients ? null : args.client_name, from: cFrom, to: cTo, label: cLabel, periodType: pType }),
+    buildDynamicReportData(ctx.token, { clientId, clientName: args.all_clients ? null : args.client_name, from: pFrom, to: pTo, label: pLabel, periodType: pType }),
   ]);
   if (cur.ambiguous) return cur;
 
@@ -767,8 +830,8 @@ async function compareClientPerformance(ctx, args) {
   return {
     scope: cur.scope,
     client: cur.client || null,
-    current_period: { label: curYM, content: cur.recorded_content, metrics: cur.recorded_metrics },
-    previous_period: { label: prevYM, content: prev.recorded_content, metrics: prev.recorded_metrics },
+    current_period: { label: cLabel, content: cur.recorded_content, metrics: cur.recorded_metrics },
+    previous_period: { label: pLabel, content: prev.recorded_content, metrics: prev.recorded_metrics },
     changes,
   };
 }
@@ -842,26 +905,53 @@ async function getCrmHealth(ctx) {
 
 async function getTasks(ctx, args) {
   const status = String(args.status || 'pending').toLowerCase();
+  const today = pktToday();
   let filter = '';
   if (status === 'pending') filter += '&status=in.(open,in_progress)';
   else if (['open', 'in_progress', 'done', 'cancelled'].includes(status)) filter += `&status=eq.${status}`;
+
+  const tf = String(args.timeframe || '').toLowerCase();
+  let dueFrom = args.due_from || null;
+  let dueTo = args.due_to || null;
+  if (tf === 'overdue') {
+    dueTo = addDays(today, -1);
+    if (status === 'all') filter = '&status=in.(open,in_progress)';
+  } else if (tf === 'today') {
+    dueFrom = today; dueTo = today;
+  } else if (tf === 'this_week') {
+    [dueFrom, dueTo] = weekRange(today);
+  } else if (tf === 'next_week') {
+    [dueFrom, dueTo] = weekRange(addDays(today, 7));
+  } else if (tf === 'this_month') {
+    [dueFrom, dueTo] = monthRange(today.slice(0, 7));
+  } else if (tf === 'next_month') {
+    const [y, m] = today.slice(0, 7).split('-').map(Number);
+    const nextYM = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+    [dueFrom, dueTo] = monthRange(nextYM);
+  }
+  if (dueFrom && isValidDate(dueFrom)) filter += `&due_date=gte.${dueFrom}`;
+  if (dueTo && isValidDate(dueTo)) filter += `&due_date=lte.${dueTo}`;
+
   let client = null;
   if (args.client_id || args.client_name) {
     const res = await resolveClient(ctx.token, args.client_id, args.client_name);
     if (res.ambiguous) return { ambiguous: true, matches: res.matches };
     if (res.client) { client = res.client; filter += `&client_id=eq.${enc(client.id)}`; }
   }
-  const r = await userRest('GET', `/tasks?select=id,client_id,platform,title,details,due_date,status,priority,created_at${filter}&order=due_date.asc.nullslast&limit=30`, ctx.token);
+  const r = await userRest('GET', `/tasks?select=id,client_id,platform,title,details,due_date,status,priority,created_at${filter}&order=due_date.asc.nullslast&limit=50`, ctx.token);
   if (!r.ok) throw fail('Could not read tasks: ' + errMsg(r));
   const rows = Array.isArray(r.data) ? r.data : [];
   return {
     count: rows.length,
     status_filter: status,
+    ...(tf ? { timeframe: tf, due_from: dueFrom, due_to: dueTo } : {}),
     ...(client ? { client: { id: client.id, name: client.name } } : {}),
     tasks: rows.map(t => ({
       id: t.id,
       client_id: t.client_id,
+      platform: t.platform || null,
       title: t.title,
+      details: t.details || '',
       status: t.status,
       priority: t.priority,
       due_date: t.due_date || null,
@@ -881,6 +971,17 @@ async function createTask(ctx, args) {
   const dueDate = args.due_date || null;
   if (dueDate && !isValidDate(dueDate)) throw fail('Invalid due_date. Use YYYY-MM-DD.');
   const priority = ['low', 'normal', 'high'].includes(String(args.priority || 'normal').toLowerCase()) ? String(args.priority || 'normal').toLowerCase() : 'normal';
+
+  // Duplicate prevention guard for identical open/in_progress task
+  const dupFilter = client ? `&client_id=eq.${enc(client.id)}` : '&client_id=is.null';
+  const dupCheck = await userRest('GET', `/tasks?status=in.(open,in_progress)${dupFilter}&select=id,title,due_date,status&limit=50`, ctx.token);
+  if (dupCheck.ok && Array.isArray(dupCheck.data)) {
+    const existing = dupCheck.data.find(t => t.title.toLowerCase() === title.toLowerCase() && (t.due_date || null) === dueDate);
+    if (existing) {
+      return { saved: true, duplicate_prevented: true, task: existing, ...(client ? { client: { id: client.id, name: client.name } } : {}) };
+    }
+  }
+
   const row = {
     client_id: client ? client.id : null,
     platform: args.platform && PLATFORMS.includes(args.platform) ? args.platform : null,
@@ -893,8 +994,9 @@ async function createTask(ctx, args) {
   const ins = await userRest('POST', '/tasks', ctx.token, row);
   if (!ins.ok) throw fail('Failed to create task: ' + errMsg(ins));
   const saved = Array.isArray(ins.data) ? ins.data[0] : row;
+  if (!saved || !saved.id) throw fail('Task insert could not be verified in database.');
   await logActivity(ctx.token, ctx.user.name, 'Added', 'Task', client ? client.id : '', row.platform || '', title);
-  return { saved: true, task: saved, ...(client ? { client: { id: client.id, name: client.name } } : {}) };
+  return { saved: true, verified: true, task: saved, ...(client ? { client: { id: client.id, name: client.name } } : {}) };
 }
 
 async function updateTaskStatus(ctx, args) {

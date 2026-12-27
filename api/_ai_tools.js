@@ -160,14 +160,14 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'get_client_performance',
-    description: 'Get recorded content and performance metrics for a client or all clients over a period (today, week, last_7_days, month, last_month, year, or custom from/to).',
+    description: 'Get recorded content and performance metrics (including daily breakdown, highest views day, and follower summary) for a client or all clients over a period (today, yesterday, week, last_7_days, last_week, month, last_month, year, all_time, or custom from/to).',
     parameters: {
       type: 'OBJECT',
       properties: {
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
         all_clients: { type: 'BOOLEAN' },
-        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_week, month, last_month, year, or custom.' },
+        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_week, month, last_month, year, all_time, or custom.' },
         date: { type: 'STRING' },
         month: { type: 'STRING', description: 'YYYY-MM' },
         from: { type: 'STRING', description: 'YYYY-MM-DD' },
@@ -217,14 +217,16 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'compare_client_performance',
-    description: 'Compare this month performance with last month for a client or all clients using real database records only.',
+    description: 'Compare this month with last month, or this week with last week, for a client or all clients using real database records only.',
     parameters: {
       type: 'OBJECT',
       properties: {
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
         all_clients: { type: 'BOOLEAN' },
+        period: { type: 'STRING', description: 'month (default) or week.' },
         month: { type: 'STRING', description: 'Target month YYYY-MM (compared against previous month).' },
+        date: { type: 'STRING', description: 'Reference YYYY-MM-DD date for weekly comparison.' },
       },
     },
   },
@@ -257,11 +259,14 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'get_tasks',
-    description: 'List CRM tasks and reminders filtered by status (pending, open, in_progress, done, cancelled) or client.',
+    description: 'List CRM tasks and reminders filtered by status (pending, open, in_progress, done, cancelled), timeframe (overdue, today, this_week, next_week, this_month, next_month), due date range, or client.',
     parameters: {
       type: 'OBJECT',
       properties: {
         status: { type: 'STRING', description: 'pending, open, in_progress, done, cancelled, or all.' },
+        timeframe: { type: 'STRING', description: 'overdue, today, this_week, next_week, this_month, or next_month.' },
+        due_from: { type: 'STRING', description: 'Optional YYYY-MM-DD start due date.' },
+        due_to: { type: 'STRING', description: 'Optional YYYY-MM-DD end due date.' },
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
       },

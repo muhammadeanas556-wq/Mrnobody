@@ -6,8 +6,10 @@ const {
 } = require('./_supa');
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per chunk (fits safely under Vercel 4.5 MB body limit)
-const TRANSCRIBE_TIMEOUT_MS = 26000;
+const PER_ATTEMPT_TIMEOUT_MS = 9500; // Fail over fast so fallback model runs well inside Vercel 30s limit
+const TOTAL_TRANSCRIBE_BUDGET_MS = 24000;
 let CACHED_ENDPOINT_TYPE = null;
+let CACHED_MODEL = null;
 
 function makeEndpoint(type, model, apiKey) {
   const m = encodeURIComponent(model);
@@ -23,9 +25,10 @@ function redact(msg, apiKey) {
   return out.replace(/key=[^&\s]+/gi, 'key=[REDACTED]').slice(0, 240);
 }
 
-async function callTranscribeOnce(endpoint, payload, apiKey) {
+async function callTranscribeOnce(endpoint, payload, apiKey, timeoutMs) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), TRANSCRIBE_TIMEOUT_MS);
+  const ms = Math.max(1500, Math.min(PER_ATTEMPT_TIMEOUT_MS, timeoutMs || PER_ATTEMPT_TIMEOUT_MS));
+  const timer = setTimeout(() => ac.abort(), ms);
   try {
     const r = await fetch(endpoint, {
       method: 'POST',
@@ -134,22 +137,28 @@ async function handle(req, res) {
     },
   };
 
-  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))];
+  const models = [...new Set([CACHED_MODEL, ai.geminiModel, ai.geminiFallbackModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))];
   const types = CACHED_ENDPOINT_TYPE
     ? [CACHED_ENDPOINT_TYPE, CACHED_ENDPOINT_TYPE === 'vertex' ? 'studio' : 'vertex']
     : (ai.geminiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex']);
 
+  const deadlineAt = t0 + TOTAL_TRANSCRIBE_BUDGET_MS;
   let data = null;
   let lastErr = null;
   outer: for (const mdl of models) {
+    if (Date.now() >= deadlineAt - 1000) break;
     for (const type of types) {
+      const remaining = deadlineAt - Date.now();
+      if (remaining < 1500) break;
       try {
-        data = await callTranscribeOnce(makeEndpoint(type, mdl, ai.geminiKey), payload, ai.geminiKey);
+        data = await callTranscribeOnce(makeEndpoint(type, mdl, ai.geminiKey), payload, ai.geminiKey, remaining);
         CACHED_ENDPOINT_TYPE = type;
+        CACHED_MODEL = mdl;
         break outer;
       } catch (e) {
         lastErr = e;
         if (e.status === 400 && !/model|thinking|generationConfig/i.test(e.message || '')) throw e;
+        if (e.status === 504 || e.status === 503 || e.status === 429) break; // Fail over immediately to next model
       }
     }
   }

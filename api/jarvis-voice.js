@@ -30,7 +30,7 @@ async function handle(req, res) {
   }
 
   const body = await readBody(req, 32 * 1024);
-  const text = String(body.text || '').trim().slice(0, 1000);
+  const text = String(body.text || '').trim().slice(0, 2500);
   if (!text) return send(res, 400, { error: 'Text is required for speech synthesis.' });
 
   const upstream = await fetch('https://api.fish.audio/v1/tts', {
