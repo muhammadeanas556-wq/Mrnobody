@@ -40,6 +40,12 @@ const TOOL_HANDLERS = {
   get_platform_credentials: (args, ctx) => crm.getPlatformCredentials(ctx, args),
   onboard_client_with_accounts: (args, ctx) => crm.onboardClientWithAccounts(ctx, args),
   get_full_crm_overview: (args, ctx) => crm.getFullCrmOverview(ctx),
+  delete_client: (args, ctx) => crm.deleteClient(ctx, args),
+  get_client_history: (args, ctx) => crm.getClientHistory(ctx, args),
+  find_clients_by_query: (args, ctx) => crm.findClientsByQuery(ctx, args),
+  update_daily_activity: (args, ctx) => crm.updateDailyActivity(ctx, args),
+  delete_daily_activity: (args, ctx) => crm.deleteDailyActivity(ctx, args),
+  delete_task: (args, ctx) => crm.deleteTask(ctx, args),
 };
 
 const TOOL_DECLARATIONS = [
@@ -177,7 +183,8 @@ const TOOL_DECLARATIONS = [
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
         all_clients: { type: 'BOOLEAN' },
-        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_week, month, last_month, year, all_time, or custom.' },
+        period: { type: 'STRING', description: 'today, yesterday, week, last_7_days, last_30_days, last_week, month, last_month, year, all_time, or custom.' },
+        platform: { type: 'STRING', description: 'Optional platform filter (e.g., instagram, facebook, tiktok, youtube).' },
         date: { type: 'STRING' },
         month: { type: 'STRING', description: 'YYYY-MM' },
         from: { type: 'STRING', description: 'YYYY-MM-DD' },
@@ -517,6 +524,80 @@ const TOOL_DECLARATIONS = [
   {
     name: 'get_full_crm_overview',
     description: 'Retrieve a complete overview of all clients, their creation dates, all platform accounts, client portal logins, and current month activities in one fast call.',
+  },
+  {
+    name: 'delete_client',
+    description: 'Delete a client profile and its associated records. Always confirm with the user first (confirmed: true) after listing affected record counts.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+    },
+  },
+  {
+    name: 'get_client_history',
+    description: 'Retrieve complete history for a client: creation date, platform accounts, recent activities, metrics, tasks, and audit logs.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'find_clients_by_query',
+    description: 'Search/filter clients by platform (e.g. tiktok), clients with no posts this month, clients with missing account credentials, or duplicate accounts.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        platform: { type: 'STRING' },
+        no_posts_this_month: { type: 'BOOLEAN' },
+        missing_credentials: { type: 'BOOLEAN' },
+        duplicate_accounts: { type: 'BOOLEAN' },
+      },
+    },
+  },
+  {
+    name: 'update_daily_activity',
+    description: 'Update an existing daily activity record quantity, description, or date.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        activity_id: { type: 'STRING' },
+        qty: { type: 'INTEGER' },
+        description: { type: 'STRING' },
+        date: { type: 'STRING' },
+      },
+      required: ['activity_id'],
+    },
+  },
+  {
+    name: 'delete_daily_activity',
+    description: 'Delete a daily activity record. Requires confirmed: true.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        activity_id: { type: 'STRING' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+      required: ['activity_id'],
+    },
+  },
+  {
+    name: 'delete_task',
+    description: 'Delete a CRM task. Requires confirmed: true.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        task_id: { type: 'STRING' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+      required: ['task_id'],
+    },
   },
 ];
 

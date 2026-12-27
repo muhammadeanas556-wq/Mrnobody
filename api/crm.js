@@ -37,6 +37,12 @@ const ACTIONS = {
   get_platform_credentials: (ctx, args) => crm.getPlatformCredentials(ctx, args),
   onboard_client_with_accounts: (ctx, args) => crm.onboardClientWithAccounts(ctx, args),
   get_full_crm_overview: ctx => crm.getFullCrmOverview(ctx),
+  delete_client: (ctx, args) => crm.deleteClient(ctx, args),
+  get_client_history: (ctx, args) => crm.getClientHistory(ctx, args),
+  find_clients_by_query: (ctx, args) => crm.findClientsByQuery(ctx, args),
+  update_daily_activity: (ctx, args) => crm.updateDailyActivity(ctx, args),
+  delete_daily_activity: (ctx, args) => crm.deleteDailyActivity(ctx, args),
+  delete_task: (ctx, args) => crm.deleteTask(ctx, args),
 };
 
 module.exports = async (req, res) => {

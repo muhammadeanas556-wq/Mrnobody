@@ -66,6 +66,12 @@ function resolvePeriod(period, date, month, from, to) {
     const a = addDays(d, -6);
     return { from: a, to: d, label: `${a} to ${d}` };
   }
+  if (p === 'last_30_days' || p === 'last30days') {
+    const d = date || today;
+    if (!isValidDate(d)) throw fail('Invalid date. Use YYYY-MM-DD format.');
+    const a = addDays(d, -29);
+    return { from: a, to: d, label: `${a} to ${d}` };
+  }
   if (p === 'week' || p === 'weekly' || p === 'this_week') {
     const d = date || today;
     if (!isValidDate(d)) throw fail('Invalid date. Use YYYY-MM-DD format.');
@@ -639,7 +645,7 @@ async function upsertDailyReport(ctx, args, mode) {
   };
 }
 
-async function buildDynamicReportData(token, { clientId, clientName, from, to, label, periodType }) {
+async function buildDynamicReportData(token, { clientId, clientName, platform, from, to, label, periodType }) {
   let client = null;
   if (clientId || clientName) {
     const res = await resolveClient(token, clientId, clientName);
@@ -648,10 +654,11 @@ async function buildDynamicReportData(token, { clientId, clientName, from, to, l
     client = res.client;
   }
   const cFilter = client ? `&client_id=eq.${enc(client.id)}` : '';
+  const pFilter = platform ? `&platform=eq.${enc(String(platform).toLowerCase().trim())}` : '';
   const [clients, actsR, metsR] = await Promise.all([
     client ? Promise.resolve([client]) : fetchClients(token),
-    userRest('GET', `/daily_activities?date=gte.${from}&date=lte.${to}${cFilter}&select=id,client_id,platform,date,type,qty,group_id`, token),
-    userRest('GET', `/performance_metrics?period_from=gte.${from}&period_to=lte.${to}${cFilter}&select=*`, token),
+    userRest('GET', `/daily_activities?date=gte.${from}&date=lte.${to}${cFilter}${pFilter}&select=id,client_id,platform,date,type,qty,group_id`, token),
+    userRest('GET', `/performance_metrics?period_from=gte.${from}&period_to=lte.${to}${cFilter}${pFilter}&select=*`, token),
   ]);
   if (!actsR.ok) throw fail('Could not load activities: ' + errMsg(actsR));
   if (!metsR.ok) throw fail('Could not load metrics: ' + errMsg(metsR));
@@ -742,12 +749,13 @@ async function getClientPerformance(ctx, args) {
   const data = await buildDynamicReportData(ctx.token, {
     clientId: args.client_id || (!args.client_name && !args.all_clients ? ctx.activeClientId : null),
     clientName: args.client_name,
+    platform: args.platform || null,
     from: r.from,
     to: r.to,
     label: r.label,
     periodType: args.period || 'custom',
   });
-  return { ...data, ui_report: { period: 'custom', from: r.from, to: r.to, date: r.to, client_id: data.client ? data.client.id : '' } };
+  return { ...data, ui_report: { period: 'custom', from: r.from, to: r.to, date: r.to, client_id: data.client ? data.client.id : '', platform: args.platform || '' } };
 }
 
 async function generateDailyReport(ctx, args) {
@@ -1675,6 +1683,165 @@ async function getFullCrmOverview(ctx) {
   };
 }
 
+async function deleteClient(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found.');
+  const c = res.client;
+
+  const [actsR, metsR, accR, tasksR] = await Promise.all([
+    userRest('GET', `/daily_activities?client_id=eq.${enc(c.id)}&select=id`, ctx.token),
+    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&select=id`, ctx.token),
+    userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=id,platform`, ctx.token),
+    userRest('GET', `/tasks?client_id=eq.${enc(c.id)}&select=id`, ctx.token),
+  ]);
+  const counts = {
+    activities: actsR.ok && Array.isArray(actsR.data) ? actsR.data.length : 0,
+    metrics: metsR.ok && Array.isArray(metsR.data) ? metsR.data.length : 0,
+    platform_accounts: accR.ok && Array.isArray(accR.data) ? accR.data.length : 0,
+    tasks: tasksR.ok && Array.isArray(tasksR.data) ? tasksR.data.length : 0,
+  };
+
+  if (args.confirmed !== true) {
+    return {
+      needs_confirmation: true,
+      client: { id: c.id, name: c.name },
+      affected_records: counts,
+      message: `You are about to delete client "${c.name}" (${c.id}) and its associated records (${counts.platform_accounts} platform accounts, ${counts.activities} activities, ${counts.metrics} metrics, ${counts.tasks} tasks). Please confirm to proceed.`,
+    };
+  }
+
+  const del = await userRest('DELETE', `/clients?id=eq.${enc(c.id)}`, ctx.token);
+  if (!del.ok) throw fail('Failed to delete client: ' + errMsg(del));
+  await logActivity(ctx.token, ctx.user.name, 'Deleted', 'Client', c.id, '', `${c.name} (accounts: ${counts.platform_accounts}, activities: ${counts.activities})`);
+  return { saved: true, deleted: true, client_id: c.id, client_name: c.name, affected_records: counts };
+}
+
+async function getClientHistory(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found.');
+  const c = res.client;
+
+  const [actsR, metsR, accR, tasksR, logsR] = await Promise.all([
+    userRest('GET', `/daily_activities?client_id=eq.${enc(c.id)}&select=id,platform,date,type,qty,description&order=date.desc&limit=50`, ctx.token),
+    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&select=id,platform,kind,period_from,period_to,views,reach,followers_total,new_followers&order=period_to.desc&limit=30`, ctx.token),
+    listPlatformAccounts(ctx, { client_id: c.id }),
+    userRest('GET', `/tasks?client_id=eq.${enc(c.id)}&select=id,title,status,priority,due_date&order=due_date.asc.nullslast&limit=25`, ctx.token),
+    userRest('GET', `/activity_logs?client_id=eq.${enc(c.id)}&select=ts,admin,action,entity,platform,details&order=ts.desc&limit=25`, ctx.token),
+  ]);
+
+  return {
+    client: { ...c, created_at_iso: c.created_at ? new Date(Number(c.created_at)).toISOString().slice(0, 10) : null },
+    platform_accounts: accR.accounts || [],
+    recent_activities: actsR.ok && Array.isArray(actsR.data) ? actsR.data : [],
+    recent_metrics: metsR.ok && Array.isArray(metsR.data) ? metsR.data : [],
+    tasks: tasksR.ok && Array.isArray(tasksR.data) ? tasksR.data : [],
+    audit_logs: logsR.ok && Array.isArray(logsR.data) ? logsR.data : [],
+  };
+}
+
+async function findClientsByQuery(ctx, args) {
+  const today = pktToday();
+  const [mFrom, mTo] = monthRange(today.slice(0, 7));
+  const overview = await getFullCrmOverview(ctx);
+  let clients = overview.clients || [];
+
+  if (args.platform) {
+    const supported = await fetchSupportedPlatforms(ctx.token);
+    const plat = normalizePlatformName(args.platform, supported);
+    clients = clients.filter(c =>
+      (Array.isArray(c.platforms) && c.platforms.includes(plat)) ||
+      (c.platform_accounts || []).some(a => a.platform === plat && a.active !== false)
+    );
+  }
+  if (args.no_posts_this_month) {
+    clients = clients.filter(c => !(c.monthly_activity && c.monthly_activity.total_content > 0));
+  }
+  if (args.missing_credentials) {
+    clients = clients.filter(c =>
+      (c.platform_accounts || []).some(a => !a.login_email && !a.username && !a.has_password) ||
+      !(c.platform_accounts || []).length
+    );
+  }
+  if (args.duplicate_accounts) {
+    clients = clients.filter(c => {
+      const seen = new Set();
+      for (const a of c.platform_accounts || []) {
+        const k = `${a.platform}|${(a.login_email || a.handle || '').toLowerCase()}`;
+        if (seen.has(k)) return true;
+        seen.add(k);
+      }
+      return false;
+    });
+  }
+
+  return {
+    period: `${mFrom} to ${mTo}`,
+    count: clients.length,
+    clients: clients.map(c => ({
+      id: c.id,
+      name: c.name,
+      email: c.email,
+      platforms: c.platforms,
+      platform_accounts_count: (c.platform_accounts || []).length,
+      monthly_activity: c.monthly_activity,
+    })),
+  };
+}
+
+async function updateDailyActivity(ctx, args) {
+  const id = String(args.activity_id || '').trim();
+  if (!ID_RE.test(id)) throw fail('Invalid activity_id.');
+  const patch = { edited_at: Date.now() };
+  if (args.qty !== undefined) {
+    const q = Number(args.qty);
+    if (!Number.isInteger(q) || q < 1 || q > 999) throw fail('qty must be between 1 and 999.');
+    patch.qty = q;
+  }
+  if (args.description !== undefined) patch.description = String(args.description || '').trim().slice(0, 500);
+  if (args.date !== undefined) {
+    if (!isValidDate(args.date)) throw fail('Invalid date. Use YYYY-MM-DD.');
+    patch.date = args.date;
+  }
+  const upd = await userRest('PATCH', `/daily_activities?id=eq.${enc(id)}`, ctx.token, patch);
+  if (!upd.ok) throw fail('Failed to update activity: ' + errMsg(upd));
+  const row = Array.isArray(upd.data) ? upd.data[0] : null;
+  if (!row) throw fail('Activity not found.');
+  await logActivity(ctx.token, ctx.user.name, 'Edited', 'Daily activity', row.client_id || '', row.platform || '', `Updated ${id}`);
+  return { saved: true, verified: true, activity: row };
+}
+
+async function deleteDailyActivity(ctx, args) {
+  const id = String(args.activity_id || '').trim();
+  if (!ID_RE.test(id)) throw fail('Invalid activity_id.');
+  const r = await userRest('GET', `/daily_activities?id=eq.${enc(id)}&select=id,client_id,platform,date,type,qty`, ctx.token);
+  const row = r.ok && r.data && r.data[0];
+  if (!row) throw fail('Activity not found.');
+  if (args.confirmed !== true) {
+    return { needs_confirmation: true, activity: row, message: `Confirm deletion of ${row.qty} × ${row.type} on ${row.platform} (${row.date})?` };
+  }
+  const del = await userRest('DELETE', `/daily_activities?id=eq.${enc(id)}`, ctx.token);
+  if (!del.ok) throw fail('Failed to delete activity: ' + errMsg(del));
+  await logActivity(ctx.token, ctx.user.name, 'Deleted', 'Daily activity', row.client_id || '', row.platform || '', `${row.qty} × ${row.type} on ${row.date}`);
+  return { saved: true, deleted: true, activity_id: id };
+}
+
+async function deleteTask(ctx, args) {
+  const id = String(args.task_id || '').trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw fail('Invalid task_id.');
+  const r = await userRest('GET', `/tasks?id=eq.${enc(id)}&select=id,client_id,title,status`, ctx.token);
+  const row = r.ok && r.data && r.data[0];
+  if (!row) throw fail('Task not found.');
+  if (args.confirmed !== true) {
+    return { needs_confirmation: true, task: row, message: `Confirm deletion of task "${row.title}"?` };
+  }
+  const del = await userRest('DELETE', `/tasks?id=eq.${enc(id)}`, ctx.token);
+  if (!del.ok) throw fail('Failed to delete task: ' + errMsg(del));
+  await logActivity(ctx.token, ctx.user.name, 'Deleted', 'Task', row.client_id || '', '', row.title);
+  return { saved: true, deleted: true, task_id: id };
+}
+
 module.exports = {
   fail,
   summarizeActivities,
@@ -1713,4 +1880,10 @@ module.exports = {
   getPlatformCredentials,
   onboardClientWithAccounts,
   getFullCrmOverview,
+  deleteClient,
+  getClientHistory,
+  findClientsByQuery,
+  updateDailyActivity,
+  deleteDailyActivity,
+  deleteTask,
 };
