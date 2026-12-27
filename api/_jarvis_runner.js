@@ -282,10 +282,11 @@ async function runJarvisStep(state, ctx, systemInstructionText, budgetMs = 20000
         }
       } catch (err) {
         const errMessage = err && err.expected ? err.message : 'CRM operation failed.';
+        console.error('[jarvis-runner tool error]', name, errMessage);
         state.executedTools.push({ name, ok: false, error: errMessage });
         toolResult = { error: errMessage };
       }
-      responseParts.push({ functionResponse: { name, response: { result: toolResult } } });
+      responseParts.push({ functionResponse: { name, response: { result: toolResult || { ok: true } } } });
     }
 
     state.contents.push({ role: 'user', parts: responseParts });

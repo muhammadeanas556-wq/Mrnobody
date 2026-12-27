@@ -773,11 +773,14 @@ module.exports = async (req, res) => {
   try {
     await handle(req, res);
   } catch (e) {
-    console.error('[api/ai-chat]', e && e.status, e && e.message);
+    console.error('[api/ai-chat]', e && e.status, e && e.message, e && e.stack ? String(e.stack).split('\n').slice(0, 3).join(' | ') : '');
     if (!res.writableEnded) {
       if (e && e.isUpstream) {
         const mapped = formatUpstreamError(e);
         return send(res, mapped.status, { error: mapped.error });
+      }
+      if (e && e.expected) {
+        return send(res, 400, { error: e.message });
       }
       send(res, e && e.status ? e.status : 500, { error: safeError(e, 'JARVIS request failed.') });
     }
@@ -809,8 +812,23 @@ async function handle(req, res) {
     route: typeof uiCtx.route === 'string' ? uiCtx.route.trim() : '',
   };
 
-  // PATH A: Fast direct CRM intelligence & multi-task execution (runs even if Gemini is 503/504!)
-  const fast = await tryFastCrmPath(message, ctx);
+  // PATH A: Fast direct CRM intelligence (runs even if Gemini is 503/504!)
+  let fast = null;
+  try {
+    fast = await tryFastCrmPath(message, ctx);
+  } catch (fastErr) {
+    if (fastErr && fastErr.expected) {
+      return send(res, 200, {
+        reply: fastErr.message,
+        spokenReply: fastErr.message,
+        toolCalls: [],
+        uiActions: [],
+        savedRecords: [],
+        meta: { path: 'fast-crm', model: 'direct-db', durationMs: Date.now() - t0, retries: 0 },
+      });
+    }
+    console.error('[api/ai-chat fast-path]', fastErr && fastErr.message);
+  }
   if (fast) {
     return send(res, 200, {
       reply: fast.reply,

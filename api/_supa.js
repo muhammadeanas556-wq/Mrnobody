@@ -67,11 +67,27 @@ function keyHeaders(key, userToken) {
 }
 
 async function call(method, url, body, headers) {
-  const r = await fetch(url, { method, headers, body: body == null ? undefined : JSON.stringify(body) });
-  const text = await r.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
-  return { ok: r.ok, status: r.status, data };
+  const maxAttempts = method === 'GET' ? 2 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 12000);
+    try {
+      const r = await fetch(url, { method, headers, body: body == null ? undefined : JSON.stringify(body), signal: ac.signal });
+      const text = await r.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+      return { ok: r.ok, status: r.status, data };
+    } catch (e) {
+      if (attempt + 1 < maxAttempts) {
+        await new Promise(res => setTimeout(res, 250));
+        continue;
+      }
+      const msg = e && e.name === 'AbortError' ? 'Database request timed out.' : ('Database network error: ' + (e && e.message || 'unknown'));
+      return { ok: false, status: 502, data: { message: msg } };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 function rest(method, path, body, prefer) {

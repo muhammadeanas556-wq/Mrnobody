@@ -1318,11 +1318,18 @@ async function listPlatformAccounts(ctx, args) {
     client = res.client;
   }
   const cFilter = client ? `&client_id=eq.${enc(client.id)}` : '';
-  const r = await userRest(
+  let r = await userRest(
     'GET',
     `/social_accounts?select=id,client_id,platform,handle,page_name,url,login_email,username,recovery_email,notes,password_enc,active,created_at,updated_at${cFilter}&order=created_at.desc`,
     ctx.token
   );
+  if (!r.ok && /does not exist|42703|schema cache/i.test(errMsg(r))) {
+    r = await userRest(
+      'GET',
+      `/social_accounts?select=id,client_id,platform,handle,page_name,url,active,created_at,updated_at${cFilter}&order=created_at.desc`,
+      ctx.token
+    );
+  }
   if (!r.ok) throw fail('Could not load platform accounts: ' + errMsg(r));
   const rows = Array.isArray(r.data) ? r.data : [];
   return {
@@ -1409,7 +1416,12 @@ async function addPlatformAccount(ctx, args) {
     created_by: ctx.user.id,
   };
   const ins = await userRest('POST', '/social_accounts', ctx.token, row);
-  if (!ins.ok) throw fail(`Failed to add ${platform} account: ` + errMsg(ins));
+  if (!ins.ok) {
+    if (/does not exist|42703|schema cache/i.test(errMsg(ins))) {
+      throw fail('Please run supabase/006_jarvis_jobs_and_credentials.sql in Supabase SQL Editor to enable encrypted platform account credentials.');
+    }
+    throw fail(`Failed to add ${platform} account: ` + errMsg(ins));
+  }
   const saved = Array.isArray(ins.data) ? ins.data[0] : row;
   if (!saved || !saved.id) throw fail(`Insert completed but could not verify ${platform} account in database.`);
 
