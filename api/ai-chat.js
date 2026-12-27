@@ -707,14 +707,14 @@ async function tryFastCrmPath(message, ctx) {
 
 function formatUpstreamError(e) {
   const code = e && e.status ? e.status : 502;
-  if (code === 401 || code === 403) return { status: 502, error: 'AI authentication failed. Please check the server GEMINI_API_KEY configuration.' };
-  if (code === 404) return { status: 404, error: 'Configured AI model is unavailable (404). Please verify GEMINI_MODEL in Vercel.' };
-  if (code === 429) return { status: 429, error: 'AI rate limit reached. Please wait a moment and try again, Sir.' };
-  if (code === 504) return { status: 504, error: 'JARVIS took too long to respond. Please try again, Sir.' };
+  if (code === 401 || code === 403) return { status: 502, errorCode: 'AI_AUTH_ERROR', error: 'AI authentication failed. Please check the server GEMINI_API_KEY configuration.' };
+  if (code === 404) return { status: 404, errorCode: 'AI_MODEL_404', error: 'Configured AI model is unavailable (404). Please verify GEMINI_MODEL in Vercel.' };
+  if (code === 429) return { status: 429, errorCode: 'AI_RATE_LIMIT', error: 'AI rate limit reached. Please wait a moment and try again, Sir.' };
+  if (code === 504) return { status: 504, errorCode: 'AI_TIMEOUT', error: 'AI provider timeout (504). Please check task status or retry, Sir.' };
   if (code === 500 || code === 502 || code === 503) {
-    return { status: 503, error: 'AI service is temporarily busy. Please try again in a moment, Sir.' };
+    return { status: 503, errorCode: 'AI_PROVIDER_BUSY', error: 'AI service is temporarily busy. Please try again in a moment, Sir.' };
   }
-  return { status: 502, error: 'JARVIS could not reach the AI service. Please try again, Sir.' };
+  return { status: 502, errorCode: 'AI_PROVIDER_ERROR', error: 'JARVIS could not reach the AI service. Please try again, Sir.' };
 }
 
 module.exports = async (req, res) => {
@@ -725,12 +725,16 @@ module.exports = async (req, res) => {
     if (!res.writableEnded) {
       if (e && e.isUpstream) {
         const mapped = formatUpstreamError(e);
-        return send(res, mapped.status, { error: mapped.error });
+        return send(res, mapped.status, { error: mapped.error, errorCode: mapped.errorCode });
       }
       if (e && e.expected) {
-        return send(res, 400, { error: e.message });
+        return send(res, 400, { error: e.message, errorCode: 'CRM_VALIDATION' });
       }
-      send(res, e && e.status ? e.status : 500, { error: safeError(e, 'JARVIS request failed.') });
+      const isDbTimeout = /database.*timed out/i.test(String(e && e.message || ''));
+      send(res, e && e.status ? e.status : 500, {
+        error: safeError(e, 'Internal server error (HTTP 500).'),
+        errorCode: isDbTimeout ? 'DB_TIMEOUT' : 'HTTP_500',
+      });
     }
   }
 };

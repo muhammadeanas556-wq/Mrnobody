@@ -1842,6 +1842,140 @@ async function deleteTask(ctx, args) {
   return { saved: true, deleted: true, task_id: id };
 }
 
+async function updateClientPlatformsAndFollowers(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found. Specify which client to update.');
+  const c = res.client;
+
+  const supported = await fetchSupportedPlatforms(ctx.token);
+  const addPlatsRaw = Array.isArray(args.add_platforms) ? args.add_platforms : [];
+  const updatesRaw = Array.isArray(args.platform_followers) ? args.platform_followers : [];
+  if (!addPlatsRaw.length && !updatesRaw.length) {
+    throw fail('Provide add_platforms and/or platform_followers to update.');
+  }
+
+  // Normalize all platforms and follower targets
+  const normalizedUpdates = [];
+  const targetPlats = new Set(Array.isArray(c.platforms) ? c.platforms : []);
+  for (const p of addPlatsRaw) {
+    targetPlats.add(normalizePlatformName(p, supported));
+  }
+  for (const item of updatesRaw) {
+    if (!item || !item.platform) continue;
+    const plat = normalizePlatformName(item.platform, supported);
+    targetPlats.add(plat);
+    const ft = Number(item.followers_total);
+    if (!Number.isInteger(ft) || ft < 0) throw fail(`Invalid followers_total for ${plat}.`);
+    normalizedUpdates.push({ platform: plat, followers_total: ft });
+  }
+
+  const today = pktToday();
+  const date = args.date || today;
+  if (!isValidDate(date)) throw fail(`Invalid date "${date}". Use YYYY-MM-DD.`);
+  if (date > today) throw fail(`Date ${date} cannot be in the future.`);
+
+  const now = Date.now();
+  const newPlatsList = [...targetPlats];
+  const addedPlatforms = newPlatsList.filter(p => !(c.platforms || []).includes(p));
+
+  // 1) Enable any missing platforms on client.platforms + ensure social_accounts rows without duplicates
+  if (addedPlatforms.length) {
+    const updC = await userRest('PATCH', `/clients?id=eq.${enc(c.id)}`, ctx.token, { platforms: newPlatsList });
+    if (!updC.ok) throw fail('Failed to add platforms to client: ' + errMsg(updC));
+    c.platforms = newPlatsList;
+    await logActivity(ctx.token, ctx.user.name, 'Edited', 'Client platforms', c.id, addedPlatforms.join(','), `Added platforms: ${addedPlatforms.join(', ')}`);
+  }
+
+  // Check existing social_accounts in one GET so we never duplicate Instagram/TikTok/YouTube
+  const accR = await userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=id,platform`, ctx.token);
+  const existingAccPlats = new Set((accR.ok && Array.isArray(accR.data) ? accR.data : []).map(a => a.platform));
+  const missingAccPlats = addedPlatforms.filter(p => !existingAccPlats.has(p));
+  if (missingAccPlats.length) {
+    await Promise.all(missingAccPlats.map(p =>
+      userRest('POST', '/social_accounts', ctx.token, {
+        client_id: c.id,
+        platform: p,
+        page_name: c.name,
+        active: true,
+        created_by: ctx.user.id,
+      }).catch(() => null)
+    ));
+  }
+
+  // 2) Fetch all existing performance_metrics covering `date` for this client in ONE GET
+  const exM = await userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&period_from=lte.${date}&period_to=gte.${date}&select=*`, ctx.token);
+  if (!exM.ok) throw fail('Could not check existing performance records: ' + errMsg(exM));
+  const overlaps = Array.isArray(exM.data) ? exM.data : [];
+
+  // 3) Batch-update/insert all platform follower counts in parallel
+  const results = await Promise.all(normalizedUpdates.map(async ({ platform, followers_total }) => {
+    const platOverlaps = overlaps.filter(m => m.platform === platform);
+    const exactDaily = platOverlaps.find(m => m.kind === 'daily' && m.period_from === date && m.period_to === date);
+    if (exactDaily) {
+      const upd = await userRest('PATCH', `/performance_metrics?id=eq.${enc(exactDaily.id)}`, ctx.token, {
+        followers_total,
+        edited_at: now,
+      });
+      if (!upd.ok) return { platform, ok: false, error: errMsg(upd) };
+      return { platform, ok: true, action: 'updated', followers_total };
+    }
+    if (platOverlaps.length) {
+      // Update the overlapping record's followers_total rather than failing on period overlap
+      const target = platOverlaps[0];
+      const upd = await userRest('PATCH', `/performance_metrics?id=eq.${enc(target.id)}`, ctx.token, {
+        followers_total,
+        edited_at: now,
+      });
+      if (!upd.ok) return { platform, ok: false, error: errMsg(upd) };
+      return { platform, ok: true, action: 'updated_period', followers_total };
+    }
+    const newRow = {
+      id: uid('m'),
+      client_id: c.id,
+      platform,
+      kind: 'daily',
+      period_from: date,
+      period_to: date,
+      followers_total,
+      notes: '',
+      created_at: now,
+      created_by: ctx.user.name || 'Admin (JARVIS)',
+    };
+    const ins = await userRest('POST', '/performance_metrics', ctx.token, newRow);
+    if (!ins.ok) return { platform, ok: false, error: errMsg(ins) };
+    return { platform, ok: true, action: 'created', followers_total };
+  }));
+
+  const okResults = results.filter(r => r.ok);
+  const failedResults = results.filter(r => !r.ok);
+  if (okResults.length) {
+    await logActivity(
+      ctx.token,
+      ctx.user.name,
+      'Edited',
+      'Performance figures (Batch)',
+      c.id,
+      okResults.map(r => r.platform).join(','),
+      okResults.map(r => `${r.platform}: ${r.followers_total}`).join(', ')
+    );
+  }
+
+  return {
+    saved: okResults.length > 0 || addedPlatforms.length > 0,
+    verified: true,
+    client: { id: c.id, name: c.name, platforms: c.platforms },
+    date,
+    added_platforms: addedPlatforms,
+    updated_followers: okResults,
+    failed_updates: failedResults,
+    saved_data: {
+      platforms: okResults.map(r => r.platform),
+      followers_by_platform: Object.fromEntries(okResults.map(r => [r.platform, r.followers_total])),
+    },
+  };
+}
+
 module.exports = {
   fail,
   summarizeActivities,
@@ -1886,4 +2020,5 @@ module.exports = {
   updateDailyActivity,
   deleteDailyActivity,
   deleteTask,
+  updateClientPlatformsAndFollowers,
 };

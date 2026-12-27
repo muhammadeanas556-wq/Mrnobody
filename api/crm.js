@@ -43,6 +43,7 @@ const ACTIONS = {
   update_daily_activity: (ctx, args) => crm.updateDailyActivity(ctx, args),
   delete_daily_activity: (ctx, args) => crm.deleteDailyActivity(ctx, args),
   delete_task: (ctx, args) => crm.deleteTask(ctx, args),
+  update_client_platforms_and_followers: (ctx, args) => crm.updateClientPlatformsAndFollowers(ctx, args),
 };
 
 module.exports = async (req, res) => {

@@ -46,6 +46,7 @@ const TOOL_HANDLERS = {
   update_daily_activity: (args, ctx) => crm.updateDailyActivity(ctx, args),
   delete_daily_activity: (args, ctx) => crm.deleteDailyActivity(ctx, args),
   delete_task: (args, ctx) => crm.deleteTask(ctx, args),
+  update_client_platforms_and_followers: (args, ctx) => crm.updateClientPlatformsAndFollowers(ctx, args),
 };
 
 const TOOL_DECLARATIONS = [
@@ -597,6 +598,31 @@ const TOOL_DECLARATIONS = [
         confirmed: { type: 'BOOLEAN' },
       },
       required: ['task_id'],
+    },
+  },
+  {
+    name: 'update_client_platforms_and_followers',
+    description: 'Fast batch CRM operation: find a client, add any missing platforms (without duplicating existing ones), and update follower counts for multiple platforms in a single parallel database call.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        date: { type: 'STRING', description: 'Optional YYYY-MM-DD (defaults to today PKT).' },
+        add_platforms: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Platforms to add if missing (e.g. ["facebook"]).' },
+        platform_followers: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              platform: { type: 'STRING' },
+              followers_total: { type: 'INTEGER' },
+            },
+            required: ['platform', 'followers_total'],
+          },
+          description: 'List of {platform, followers_total} to save in parallel.',
+        },
+      },
     },
   },
 ];

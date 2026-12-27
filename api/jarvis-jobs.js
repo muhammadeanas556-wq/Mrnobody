@@ -28,8 +28,12 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const url = new URL(req.url, 'http://localhost');
       const jobId = url.searchParams.get('jobId');
-      if (!jobId) return send(res, 400, { error: 'jobId is required.' });
-      const r = await userRest('GET', `/jarvis_jobs?id=eq.${encodeURIComponent(jobId)}&select=id,status,stage,result_json,error_text,updated_at`, authRes.token);
+      const idemKey = url.searchParams.get('idempotencyKey');
+      if (!jobId && !idemKey) return send(res, 400, { error: 'jobId or idempotencyKey is required.' });
+      const query = jobId
+        ? `/jarvis_jobs?id=eq.${encodeURIComponent(jobId)}&select=id,status,stage,result_json,error_text,updated_at`
+        : `/jarvis_jobs?idempotency_key=eq.${encodeURIComponent(idemKey)}&select=id,status,stage,result_json,error_text,updated_at&order=created_at.desc&limit=1`;
+      const r = await userRest('GET', query, authRes.token);
       const job = r.ok && Array.isArray(r.data) ? r.data[0] : null;
       if (!job) return send(res, 404, { error: 'Job not found.' });
       return send(res, 200, { jobId: job.id, status: job.status, stage: job.stage, result: job.result_json || null, error: job.error_text || null });

@@ -1683,7 +1683,7 @@ function aiRenderMsgs(){
   return;
  }
  box.innerHTML=AI.messages.map((m,idx)=>{
-  if(m.kind==='err')return`<div class="ai-msg err">${esc(m.text)}${m.canRetryTranscribe&&AI.lastFailedAudio?`<div style="margin-top:8px"><button type="button" class="btn sm" data-retry-transcribe="1">Retry Transcription</button></div>`:''}${m.canRetryReq&&AI.lastFailedRequest?`<div style="margin-top:8px"><button type="button" class="btn sm" data-retry-req="1">Retry Request</button></div>`:''}</div>`;
+  if(m.kind==='err')return`<div class="ai-msg err">${esc(m.text)}${m.canRetryTranscribe&&AI.lastFailedAudio?`<div style="margin-top:8px"><button type="button" class="btn sm" data-retry-transcribe="1">Retry Transcription</button></div>`:''}${m.canRetryReq&&AI.lastFailedRequest?`<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${m.lastIdemKey?`<button type="button" class="btn sm" data-check-job="${esc(m.lastIdemKey)}">Check Task Status</button>`:''}<button type="button" class="btn sm" data-retry-req="1">Retry Request</button></div>`:''}</div>`;
   let extra='';
   if(m.savedRecords&&m.savedRecords.length){extra+=m.savedRecords.map(sr=>{const items=[];if(sr.saved_data&&sr.saved_data.content)Object.entries(sr.saved_data.content).forEach(([k,v])=>items.push(`${k}: ${fmt(v)}`));if(sr.saved_data)for(const k of ['views','reach','new_followers','followers_total','likes','comments','shares','er']){if(sr.saved_data[k]!=null)items.push(`${k.replace('_',' ')}: ${k==='er'?sr.saved_data[k]+'%':fmt(sr.saved_data[k])}`)}if(sr.account&&sr.account.platform)items.push(`platform: ${sr.account.platform}`);if(sr.account&&sr.account.login_email)items.push(`login: ${sr.account.login_email}`);const title=sr.client?`${sr.client.name}${sr.date?` (${sr.date})`:''}`:(sr.platform||'CRM Record');return`<div class="ai-card ok"><b>✓ Confirmed in database · ${esc(title)}</b>${items.length?`<div class="ai-kv">${items.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:''}</div>`}).join('')}
   if(m.credentialsCards&&m.credentialsCards.length){extra+=m.credentialsCards.map((cr,cIdx)=>`<div class="ai-card"><b>🔐 Authorized Credentials · ${esc(cr.client_name)} (${esc(cr.platform)})</b><div class="ai-kv">${cr.login_email?`<span>email: ${esc(cr.login_email)}</span>`:''}${cr.username?`<span>user: ${esc(cr.username)}</span>`:''}${cr.password?`<span>password: <b class="cred-pw" data-pw="${esc(cr.password)}">••••••••</b> <button type="button" class="btn sm" data-cred-toggle="${idx}-${cIdx}" style="padding:1px 6px;font-size:11px">Reveal</button></span>`:'<span>password: not set</span>'}${cr.recovery_email?`<span>recovery: ${esc(cr.recovery_email)}</span>`:''}</div></div>`).join('')}
@@ -1958,6 +1958,7 @@ async function aiSend(text,{fromVoice=false}={}){
  if(AI.reqAbort){try{AI.reqAbort.abort()}catch(e){}}
  jStopRec();
  const myReqId=++AI.activeReqId;
+ const reqIdemKey=myReqId+'-'+Date.now();
  AI.lastFailedRequest=null;
  const ac=new AbortController();
  AI.reqAbort=ac;
@@ -1977,7 +1978,7 @@ async function aiSend(text,{fromVoice=false}={}){
   const r=await fetch('/api/ai-chat',{
    method:'POST',signal:ac.signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},
-   body:JSON.stringify({message:text,history:AI.history.slice(-6),idempotencyKey:AI.activeReqId+'-'+Date.now(),context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})
+   body:JSON.stringify({message:text,history:AI.history.slice(-6),idempotencyKey:reqIdemKey,context:{activeClientId,activeClientName,activePlatform:nav.platform,route:nav.route}})
   });
   let j={};try{j=await r.json()}catch(e){}
   if(r.status===202&&j.pendingJob&&j.pendingJob.jobId){
@@ -2003,7 +2004,10 @@ async function aiSend(text,{fromVoice=false}={}){
     }
    }
   }else if(!r.ok){
-   throw new Error(j.error||`JARVIS request failed (HTTP ${r.status})`);
+   const label=r.status===504?(j.errorCode==='AI_TIMEOUT'?'AI provider timeout (504)':'HTTP 504: Gateway timeout'):(r.status===500?(j.errorCode==='DB_TIMEOUT'?'Database timeout':'HTTP 500: Internal server error'):`HTTP ${r.status}`);
+   const err=new Error(`${label} — ${j.error||'JARVIS request failed'}`);
+   err.httpStatus=r.status;
+   throw err;
   }
   const ms=Math.round(performance.now()-t0);
   AI.diag.lastApi=`${r.status} · ${(j.meta&&j.meta.model)||'?'} · ${ms}ms`;
@@ -2034,11 +2038,11 @@ async function aiSend(text,{fromVoice=false}={}){
   const timedOut=e&&e.name==='AbortError'&&AI.reqAbort===ac;
   if(e&&e.name==='AbortError'&&!timedOut)return;
   if(myReqId!==AI.activeReqId)return;
-  const msg=timedOut?'JARVIS timed out while waiting for the server. Tap Retry Request below.':(e&&e.message||'JARVIS encountered an error.');
+  const msg=timedOut?'HTTP 504 / Client Timeout — Check Task Status before retrying so we do not duplicate work.':(e&&e.message||'JARVIS encountered an error.');
   jLog('API Error: '+msg);
-  AI.lastFailedRequest={text,fromVoice};
+  AI.lastFailedRequest={text,fromVoice,idemKey:reqIdemKey};
   if(!AI.longMode)jSetState('error');
-  AI.messages.push({kind:'err',text:msg,canRetryReq:true});aiRenderMsgs();
+  AI.messages.push({kind:'err',text:msg,canRetryReq:true,lastIdemKey:(timedOut||e.httpStatus===504)?reqIdemKey:''});aiRenderMsgs();
   setTimeout(()=>{if(!AI.longMode&&AI.state==='error'){if(AI.wakeOn)jStartEngine('wake_listening');else jSetState('idle')}},2200);
  }finally{
   clearTimeout(reqTimer);
@@ -2591,6 +2595,24 @@ function openAI(){
  $('#aiForm',ov).onsubmit=e=>{e.preventDefault();jUnlockAudio();const inp=$('#aiIn',ov),v=inp.value.trim();if(!v)return;inp.value='';aiSend(v,{fromVoice:false})};
  $('#aiMsgs',ov).addEventListener('click',e=>{
   const ct=e.target.closest('[data-cred-toggle]');if(ct){const wrap=ct.parentElement;const pwEl=wrap&&wrap.querySelector('.cred-pw');if(pwEl){const shown=ct.textContent==='Hide';pwEl.textContent=shown?'••••••••':pwEl.dataset.pw;ct.textContent=shown?'Reveal':'Hide'}return}
+  const cj=e.target.closest('[data-check-job]');if(cj){(async()=>{
+   const tok=await aiToken();if(!tok)return;
+   try{
+    const r=await fetch('/api/jarvis-jobs?idempotencyKey='+encodeURIComponent(cj.dataset.checkJob),{headers:{Authorization:'Bearer '+tok}});
+    if(r.status===404){toast('No background task was created for that request — safe to Retry Request.','ok');return}
+    const j=await r.json().catch(()=>({}));
+    if(j.status==='COMPLETED'&&j.result){
+     AI.lastFailedRequest=null;
+     AI.messages.push({role:'model',text:j.result.reply||'Completed, Sir.',spokenText:j.result.spokenReply||j.result.reply||'',savedRecords:j.result.savedRecords||[],credentialsCards:j.result.credentialsCards||[],report:j.result.report||null,planSteps:j.result.planSteps||[]});
+     aiRenderMsgs();if(j.result.mutating)loadCloud().then(()=>refresh()).catch(()=>{});
+     toast('Original task already completed!','ok');
+    }else if(j.status==='RUNNING'){
+     toast(`Background task is still processing (${j.stage||'working'})…`,'ok');
+    }else{
+     toast(`Task status: ${j.status}${j.error?' — '+j.error:''}`,'bad');
+    }
+   }catch(err){toast('Could not check task status: '+err.message,'bad')}
+  })();return}
   const rr=e.target.closest('[data-retry-req]');if(rr&&AI.lastFailedRequest){const{text,fromVoice}=AI.lastFailedRequest;AI.lastFailedRequest=null;aiSend(text,{fromVoice});return}
   const rt=e.target.closest('[data-retry-transcribe]');if(rt){jRetryTranscription();return}
   const q=e.target.closest('[data-aiq]');if(q){aiSend(q.dataset.aiq,{fromVoice:false});return}
