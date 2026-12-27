@@ -31,6 +31,15 @@ const TOOL_HANDLERS = {
   create_task: (args, ctx) => crm.createTask(ctx, args),
   update_task_status: (args, ctx) => crm.updateTaskStatus(ctx, args),
   get_recent_activity_logs: (args, ctx) => crm.getRecentActivityLogs(ctx, args),
+  create_client: (args, ctx) => crm.createClient(ctx, args),
+  update_client: (args, ctx) => crm.updateClient(ctx, args),
+  list_platform_accounts: (args, ctx) => crm.listPlatformAccounts(ctx, args),
+  add_platform_account: (args, ctx) => crm.addPlatformAccount(ctx, args),
+  update_platform_account: (args, ctx) => crm.updatePlatformAccount(ctx, args),
+  remove_platform_account: (args, ctx) => crm.removePlatformAccount(ctx, args),
+  get_platform_credentials: (args, ctx) => crm.getPlatformCredentials(ctx, args),
+  onboard_client_with_accounts: (args, ctx) => crm.onboardClientWithAccounts(ctx, args),
+  get_full_crm_overview: (args, ctx) => crm.getFullCrmOverview(ctx),
 };
 
 const TOOL_DECLARATIONS = [
@@ -361,23 +370,183 @@ const TOOL_DECLARATIONS = [
       required: ['type'],
     },
   },
+  {
+    name: 'create_client',
+    description: 'Create a new client in the CRM (checks for duplicates first, creates client dashboard, and verifies DB record).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        name: { type: 'STRING', description: 'Client full name.' },
+        email: { type: 'STRING', description: 'Client email or contact.' },
+        company: { type: 'STRING' },
+        notes: { type: 'STRING' },
+        platforms: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Enabled platforms (facebook, instagram, youtube, tiktok, linkedin, x, other).' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'update_client',
+    description: 'Update an existing client name, email/contact, company, notes, or enabled platforms.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        new_name: { type: 'STRING' },
+        email: { type: 'STRING' },
+        company: { type: 'STRING' },
+        notes: { type: 'STRING' },
+        platforms: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+    },
+  },
+  {
+    name: 'list_platform_accounts',
+    description: 'List all platform accounts belonging to a client (or all clients), showing login emails, usernames, active status, and whether credentials are stored or missing.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        all_clients: { type: 'BOOLEAN' },
+      },
+    },
+  },
+  {
+    name: 'add_platform_account',
+    description: 'Add a new platform account (Facebook, Instagram, YouTube, TikTok, LinkedIn, X, Google, etc.) to an existing client with encrypted password storage.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        platform: { type: 'STRING' },
+        login_email: { type: 'STRING' },
+        username: { type: 'STRING' },
+        password: { type: 'STRING' },
+        recovery_email: { type: 'STRING' },
+        handle: { type: 'STRING' },
+        page_name: { type: 'STRING' },
+        url: { type: 'STRING' },
+        notes: { type: 'STRING' },
+      },
+      required: ['platform'],
+    },
+  },
+  {
+    name: 'update_platform_account',
+    description: 'Update an existing platform account login email, username, password, recovery email, handle, notes, or active status.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        account_id: { type: 'STRING' },
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        platform: { type: 'STRING' },
+        login_email: { type: 'STRING' },
+        username: { type: 'STRING' },
+        password: { type: 'STRING' },
+        recovery_email: { type: 'STRING' },
+        handle: { type: 'STRING' },
+        page_name: { type: 'STRING' },
+        url: { type: 'STRING' },
+        notes: { type: 'STRING' },
+        active: { type: 'BOOLEAN' },
+      },
+    },
+  },
+  {
+    name: 'remove_platform_account',
+    description: 'Deactivate or delete a platform account. Always confirm with the user first (confirmed: true).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        account_id: { type: 'STRING' },
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        platform: { type: 'STRING' },
+        hard_delete: { type: 'BOOLEAN' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+    },
+  },
+  {
+    name: 'get_platform_credentials',
+    description: 'Securely retrieve authorized login credentials (email, username, decrypted password) for a client platform account to display to the authenticated admin.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        platform: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'onboard_client_with_accounts',
+    description: 'Create a new client (or reuse existing), create their dashboard, and add multiple platform accounts with encrypted credentials in one verified workflow.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        name: { type: 'STRING' },
+        email: { type: 'STRING' },
+        company: { type: 'STRING' },
+        notes: { type: 'STRING' },
+        accounts: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              platform: { type: 'STRING' },
+              login_email: { type: 'STRING' },
+              username: { type: 'STRING' },
+              password: { type: 'STRING' },
+              recovery_email: { type: 'STRING' },
+              handle: { type: 'STRING' },
+              notes: { type: 'STRING' },
+            },
+          },
+        },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'get_full_crm_overview',
+    description: 'Retrieve a complete overview of all clients, their creation dates, all platform accounts, client portal logins, and current month activities in one fast call.',
+  },
 ];
+
+function redactSensitiveArgs(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(redactSensitiveArgs);
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (/password/i.test(k)) out[k] = v ? '[REDACTED]' : null;
+    else out[k] = typeof v === 'object' ? redactSensitiveArgs(v) : v;
+  }
+  return out;
+}
 
 async function executeTool(name, args, ctx) {
   const fn = TOOL_HANDLERS[name];
   if (!fn) {
-    await crm.logAiAction(ctx.token, ctx.user.id, name, ctx.activeClientId, 'blocked', args, null, 'Tool not in allowlist');
+    await crm.logAiAction(ctx.token, ctx.user.id, name, ctx.activeClientId, 'blocked', redactSensitiveArgs(args), null, 'Tool not in allowlist');
     throw crm.fail(`Unauthorized or unknown tool: ${name}`);
   }
   const safeArgs = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
+  const logArgs = redactSensitiveArgs(safeArgs);
   try {
     const result = await fn(safeArgs, ctx);
     const cid = (result && result.client && result.client.id) || safeArgs.client_id || ctx.activeClientId || null;
-    await crm.logAiAction(ctx.token, ctx.user.id, name, cid, 'ok', safeArgs, result, null);
+    // Strip _credential_payload before logging to ai_action_logs
+    const logResult = result && result._credential_payload ? { ...result, _credential_payload: '[REDACTED]' } : result;
+    await crm.logAiAction(ctx.token, ctx.user.id, name, cid, 'ok', logArgs, logResult, null);
     return result;
   } catch (e) {
     const msg = e && e.expected ? e.message : 'CRM operation failed.';
-    await crm.logAiAction(ctx.token, ctx.user.id, name, safeArgs.client_id || ctx.activeClientId || null, 'error', safeArgs, null, msg);
+    await crm.logAiAction(ctx.token, ctx.user.id, name, safeArgs.client_id || ctx.activeClientId || null, 'error', logArgs, null, msg);
     throw e;
   }
 }

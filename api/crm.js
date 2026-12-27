@@ -28,6 +28,15 @@ const ACTIONS = {
   get_social_follower_count: (ctx, args) => crm.getSocialFollowerCount(ctx, args),
   get_social_account_stats: (ctx, args) => crm.getSocialAccountStats(ctx, args),
   get_clients_follower_comparison: (ctx, args) => crm.getClientsFollowerComparison(ctx, args),
+  create_client: (ctx, args) => crm.createClient(ctx, args),
+  update_client: (ctx, args) => crm.updateClient(ctx, args),
+  list_platform_accounts: (ctx, args) => crm.listPlatformAccounts(ctx, args),
+  add_platform_account: (ctx, args) => crm.addPlatformAccount(ctx, args),
+  update_platform_account: (ctx, args) => crm.updatePlatformAccount(ctx, args),
+  remove_platform_account: (ctx, args) => crm.removePlatformAccount(ctx, args),
+  get_platform_credentials: (ctx, args) => crm.getPlatformCredentials(ctx, args),
+  onboard_client_with_accounts: (ctx, args) => crm.onboardClientWithAccounts(ctx, args),
+  get_full_crm_overview: ctx => crm.getFullCrmOverview(ctx),
 };
 
 module.exports = async (req, res) => {

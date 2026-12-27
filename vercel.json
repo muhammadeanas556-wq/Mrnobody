@@ -2,6 +2,7 @@
   "cleanUrls": true,
   "functions": {
     "api/ai-chat.js": { "maxDuration": 30 },
+    "api/jarvis-jobs.js": { "maxDuration": 30 },
     "api/jarvis-transcribe.js": { "maxDuration": 30 },
     "api/jarvis-voice.js": { "maxDuration": 15 },
     "api/jarvis-tasks.js": { "maxDuration": 15 }

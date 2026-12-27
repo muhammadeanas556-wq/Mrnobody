@@ -5,6 +5,7 @@
 // and never executes arbitrary SQL.
 const crypto = require('crypto');
 const { userRest, errMsg, pktToday, isValidDate, addDays } = require('./_supa');
+const { encryptSecret, decryptSecret, maskSecret } = require('./_crypto');
 
 const enc = encodeURIComponent;
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -1203,6 +1204,457 @@ async function getClientsFollowerComparison(ctx, args) {
   };
 }
 
+async function fetchSupportedPlatforms(token) {
+  try {
+    const r = await userRest('GET', '/social_platforms?select=id,name', token);
+    if (r.ok && Array.isArray(r.data) && r.data.length) {
+      return r.data.map(p => String(p.id).toLowerCase());
+    }
+  } catch (e) { /* fallback */ }
+  return PLATFORMS;
+}
+
+function normalizePlatformName(raw, supported = PLATFORMS) {
+  const p = String(raw || '').toLowerCase().trim();
+  const alias = {
+    fb: 'facebook',
+    ig: 'instagram',
+    insta: 'instagram',
+    yt: 'youtube',
+    tt: 'tiktok',
+    twitter: 'x',
+    'x (twitter)': 'x',
+    li: 'linkedin',
+    google: supported.includes('google') ? 'google' : 'other',
+  }[p] || p;
+  if (supported.includes(alias)) return alias;
+  if (supported.includes('other')) return 'other';
+  throw fail(`Unsupported platform "${raw}". Supported platforms: ${supported.join(', ')}.`);
+}
+
+async function createClient(ctx, args) {
+  const name = String(args.name || '').trim();
+  if (name.length < 2) throw fail('Client name must be at least 2 characters.');
+  const email = String(args.email || args.contact || '').trim();
+  const company = String(args.company || '').trim();
+  const notes = String(args.notes || '').trim();
+
+  const existing = await fetchClients(ctx.token);
+  const dup = existing.find(c =>
+    c.name.toLowerCase() === name.toLowerCase() ||
+    (email && c.contact && c.contact.toLowerCase() === email.toLowerCase())
+  );
+  if (dup) {
+    return {
+      saved: true,
+      already_exists: true,
+      client: dup,
+      ui_action: { type: 'navigate', hash: `#client-${dup.id}`, client_id: dup.id, client_name: dup.name },
+      message: `Client "${dup.name}" already exists in the CRM.`,
+    };
+  }
+
+  const supported = await fetchSupportedPlatforms(ctx.token);
+  const rawPlats = Array.isArray(args.platforms) && args.platforms.length ? args.platforms : ['facebook', 'instagram'];
+  const platforms = [...new Set(rawPlats.map(p => normalizePlatformName(p, supported)))];
+
+  const id = uid('c');
+  const now = Date.now();
+  const row = {
+    id,
+    name,
+    company: company || null,
+    contact: email || null,
+    notes: notes || null,
+    platforms,
+    created_at: now,
+  };
+  const ins = await userRest('POST', '/clients', ctx.token, row);
+  if (!ins.ok) throw fail('Failed to create client: ' + errMsg(ins));
+
+  const check = await userRest('GET', `/clients?id=eq.${enc(id)}&select=id,name,company,contact,notes,platforms,created_at`, ctx.token);
+  const verified = check.ok && Array.isArray(check.data) ? check.data[0] : null;
+  if (!verified) throw fail('Client insert could not be verified in database.');
+
+  await logActivity(ctx.token, ctx.user.name, 'Added', 'Client', verified.id, '', verified.name);
+  return {
+    saved: true,
+    verified: true,
+    client: verified,
+    ui_action: { type: 'navigate', hash: `#client-${verified.id}`, client_id: verified.id, client_name: verified.name },
+  };
+}
+
+async function updateClient(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found.');
+  const c = res.client;
+
+  const patch = {};
+  if (args.new_name && String(args.new_name).trim().length >= 2) patch.name = String(args.new_name).trim();
+  if (args.email !== undefined || args.contact !== undefined) patch.contact = String(args.email ?? args.contact ?? '').trim() || null;
+  if (args.company !== undefined) patch.company = String(args.company || '').trim() || null;
+  if (args.notes !== undefined) patch.notes = String(args.notes || '').trim() || null;
+  if (Array.isArray(args.platforms) && args.platforms.length) {
+    const supported = await fetchSupportedPlatforms(ctx.token);
+    patch.platforms = [...new Set(args.platforms.map(p => normalizePlatformName(p, supported)))];
+  }
+  if (!Object.keys(patch).length) throw fail('No client fields provided to update.');
+
+  const upd = await userRest('PATCH', `/clients?id=eq.${enc(c.id)}`, ctx.token, patch);
+  if (!upd.ok) throw fail('Failed to update client: ' + errMsg(upd));
+  const updated = Array.isArray(upd.data) ? upd.data[0] : { ...c, ...patch };
+  await logActivity(ctx.token, ctx.user.name, 'Edited', 'Client', c.id, '', updated.name);
+  return { saved: true, verified: true, client: updated };
+}
+
+async function listPlatformAccounts(ctx, args) {
+  let client = null;
+  if (!args.all_clients) {
+    const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+    if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+    if (!res.client) throw fail('Client not found. Specify which client.');
+    client = res.client;
+  }
+  const cFilter = client ? `&client_id=eq.${enc(client.id)}` : '';
+  const r = await userRest(
+    'GET',
+    `/social_accounts?select=id,client_id,platform,handle,page_name,url,login_email,username,recovery_email,notes,password_enc,active,created_at,updated_at${cFilter}&order=created_at.desc`,
+    ctx.token
+  );
+  if (!r.ok) throw fail('Could not load platform accounts: ' + errMsg(r));
+  const rows = Array.isArray(r.data) ? r.data : [];
+  return {
+    ...(client ? { client: { id: client.id, name: client.name, platforms: client.platforms } } : {}),
+    count: rows.length,
+    accounts: rows.map(a => {
+      const hasPw = Boolean(a.password_enc);
+      return {
+        id: a.id,
+        client_id: a.client_id,
+        platform: a.platform,
+        handle: a.handle || '',
+        page_name: a.page_name || '',
+        url: a.url || '',
+        login_email: a.login_email || '',
+        username: a.username || '',
+        recovery_email: a.recovery_email || '',
+        notes: a.notes || '',
+        active: a.active,
+        has_password: hasPw,
+        password_masked: maskSecret(hasPw),
+        missing_credentials: !a.login_email && !a.username && !hasPw,
+        created_at: a.created_at,
+      };
+    }),
+  };
+}
+
+async function addPlatformAccount(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found. Specify which client to add the platform account to.');
+  const c = res.client;
+
+  const supported = await fetchSupportedPlatforms(ctx.token);
+  const platform = normalizePlatformName(args.platform, supported);
+  const loginEmail = String(args.login_email || args.email || '').trim() || null;
+  const username = String(args.username || '').trim() || null;
+  const handle = String(args.handle || username || '').trim() || null;
+  const pageName = String(args.page_name || c.name || '').trim() || null;
+  const recoveryEmail = String(args.recovery_email || '').trim() || null;
+  const notes = String(args.notes || '').trim() || null;
+  const url = args.url && /^https?:\/\//i.test(String(args.url).trim()) ? String(args.url).trim() : null;
+  const passwordEnc = args.password ? encryptSecret(args.password) : null;
+
+  // Ensure platform is enabled on the client's dashboard
+  if (!Array.isArray(c.platforms) || !c.platforms.includes(platform)) {
+    const nextPlats = [...new Set([...(c.platforms || []), platform])];
+    await userRest('PATCH', `/clients?id=eq.${enc(c.id)}`, ctx.token, { platforms: nextPlats });
+    c.platforms = nextPlats;
+  }
+
+  // Check for existing duplicate account
+  const exR = await userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&platform=eq.${enc(platform)}&select=id,handle,login_email,username,active`, ctx.token);
+  const existing = (exR.ok && Array.isArray(exR.data)) ? exR.data : [];
+  const dup = existing.find(a =>
+    (loginEmail && a.login_email && a.login_email.toLowerCase() === loginEmail.toLowerCase()) ||
+    (handle && a.handle && a.handle.toLowerCase() === handle.toLowerCase()) ||
+    (!loginEmail && !handle && existing.length > 0 && a.active)
+  );
+  if (dup) {
+    return {
+      saved: true,
+      already_exists: true,
+      client: { id: c.id, name: c.name },
+      platform,
+      account: { id: dup.id, platform, login_email: dup.login_email || '', handle: dup.handle || '' },
+      message: `A ${platform} account already exists for ${c.name}.`,
+    };
+  }
+
+  const row = {
+    client_id: c.id,
+    platform,
+    handle,
+    page_name: pageName,
+    url,
+    login_email: loginEmail,
+    username,
+    password_enc: passwordEnc,
+    recovery_email: recoveryEmail,
+    notes,
+    active: true,
+    created_by: ctx.user.id,
+  };
+  const ins = await userRest('POST', '/social_accounts', ctx.token, row);
+  if (!ins.ok) throw fail(`Failed to add ${platform} account: ` + errMsg(ins));
+  const saved = Array.isArray(ins.data) ? ins.data[0] : row;
+  if (!saved || !saved.id) throw fail(`Insert completed but could not verify ${platform} account in database.`);
+
+  await logActivity(ctx.token, ctx.user.name, 'Added', 'Platform account', c.id, platform, `${pageName || handle || loginEmail || platform}`);
+  return {
+    saved: true,
+    verified: true,
+    client: { id: c.id, name: c.name, platforms: c.platforms },
+    platform,
+    account: {
+      id: saved.id,
+      platform: saved.platform,
+      login_email: saved.login_email || '',
+      username: saved.username || '',
+      handle: saved.handle || '',
+      has_password: Boolean(saved.password_enc),
+      password_masked: maskSecret(Boolean(saved.password_enc)),
+    },
+  };
+}
+
+async function updatePlatformAccount(ctx, args) {
+  let account = null;
+  let client = null;
+  if (args.account_id) {
+    const r = await userRest('GET', `/social_accounts?id=eq.${enc(args.account_id)}&select=*`, ctx.token);
+    if (!r.ok || !r.data || !r.data[0]) throw fail('Platform account not found.');
+    account = r.data[0];
+    const cr = await resolveClient(ctx.token, account.client_id, null);
+    client = cr.client;
+  } else {
+    const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+    if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+    if (!res.client) throw fail('Client not found.');
+    client = res.client;
+    const supported = await fetchSupportedPlatforms(ctx.token);
+    const platFilter = args.platform ? `&platform=eq.${enc(normalizePlatformName(args.platform, supported))}` : '';
+    const r = await userRest('GET', `/social_accounts?client_id=eq.${enc(client.id)}${platFilter}&select=*&order=created_at.desc`, ctx.token);
+    const rows = (r.ok && Array.isArray(r.data)) ? r.data : [];
+    if (!rows.length) throw fail(`No matching platform account found for ${client.name}.`);
+    if (rows.length > 1 && !args.login_email && !args.handle) {
+      return {
+        ambiguous: true,
+        matches: rows.map(a => ({ id: a.id, platform: a.platform, login_email: a.login_email || '', handle: a.handle || '' })),
+        message: `Multiple accounts found for ${client.name}. Specify which one to update.`,
+      };
+    }
+    account = rows[0];
+  }
+
+  const patch = { updated_at: new Date().toISOString() };
+  if (args.login_email !== undefined || args.email !== undefined) patch.login_email = String(args.login_email ?? args.email ?? '').trim() || null;
+  if (args.username !== undefined) patch.username = String(args.username || '').trim() || null;
+  if (args.handle !== undefined) patch.handle = String(args.handle || '').trim() || null;
+  if (args.page_name !== undefined) patch.page_name = String(args.page_name || '').trim() || null;
+  if (args.recovery_email !== undefined) patch.recovery_email = String(args.recovery_email || '').trim() || null;
+  if (args.notes !== undefined) patch.notes = String(args.notes || '').trim() || null;
+  if (args.url !== undefined) patch.url = String(args.url || '').trim() || null;
+  if (args.active !== undefined) patch.active = Boolean(args.active);
+  if (args.password) patch.password_enc = encryptSecret(args.password);
+
+  const upd = await userRest('PATCH', `/social_accounts?id=eq.${enc(account.id)}`, ctx.token, patch);
+  if (!upd.ok) throw fail('Failed to update platform account: ' + errMsg(upd));
+  const saved = Array.isArray(upd.data) ? upd.data[0] : { ...account, ...patch };
+  await logActivity(ctx.token, ctx.user.name, 'Edited', 'Platform account', account.client_id, account.platform, args.password ? 'Updated credentials/details' : 'Updated account details');
+  return {
+    saved: true,
+    verified: true,
+    client: client ? { id: client.id, name: client.name } : { id: account.client_id, name: account.client_id },
+    account: {
+      id: saved.id,
+      platform: saved.platform,
+      login_email: saved.login_email || '',
+      username: saved.username || '',
+      recovery_email: saved.recovery_email || '',
+      active: saved.active,
+      has_password: Boolean(saved.password_enc),
+      password_masked: maskSecret(Boolean(saved.password_enc)),
+    },
+  };
+}
+
+async function removePlatformAccount(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client && !args.account_id) throw fail('Client or account_id is required.');
+
+  let account = null;
+  if (args.account_id) {
+    const r = await userRest('GET', `/social_accounts?id=eq.${enc(args.account_id)}&select=id,client_id,platform,login_email,handle,active`, ctx.token);
+    account = r.ok && r.data && r.data[0];
+  } else {
+    const supported = await fetchSupportedPlatforms(ctx.token);
+    const plat = normalizePlatformName(args.platform, supported);
+    const r = await userRest('GET', `/social_accounts?client_id=eq.${enc(res.client.id)}&platform=eq.${enc(plat)}&select=id,client_id,platform,login_email,handle,active`, ctx.token);
+    account = r.ok && r.data && r.data[0];
+  }
+  if (!account) throw fail('Platform account not found.');
+
+  if (args.confirmed !== true) {
+    return {
+      needs_confirmation: true,
+      account,
+      message: `Please confirm: do you want to ${args.hard_delete ? 'permanently delete' : 'deactivate'} the ${account.platform} account (${account.login_email || account.handle || account.id})?`,
+    };
+  }
+
+  if (args.hard_delete) {
+    const del = await userRest('DELETE', `/social_accounts?id=eq.${enc(account.id)}`, ctx.token);
+    if (!del.ok) throw fail('Failed to delete platform account: ' + errMsg(del));
+    await logActivity(ctx.token, ctx.user.name, 'Deleted', 'Platform account', account.client_id, account.platform, account.login_email || account.handle || account.id);
+    return { saved: true, deleted: true, account_id: account.id, platform: account.platform };
+  }
+  const upd = await userRest('PATCH', `/social_accounts?id=eq.${enc(account.id)}`, ctx.token, { active: false, updated_at: new Date().toISOString() });
+  if (!upd.ok) throw fail('Failed to deactivate platform account: ' + errMsg(upd));
+  await logActivity(ctx.token, ctx.user.name, 'Edited', 'Platform account', account.client_id, account.platform, 'Deactivated account');
+  return { saved: true, deactivated: true, account_id: account.id, platform: account.platform };
+}
+
+async function getPlatformCredentials(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found.');
+  const c = res.client;
+  const supported = await fetchSupportedPlatforms(ctx.token);
+  const platFilter = args.platform ? `&platform=eq.${enc(normalizePlatformName(args.platform, supported))}` : '';
+  const r = await userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}${platFilter}&select=id,platform,login_email,username,password_enc,recovery_email,handle,page_name&order=created_at.desc`, ctx.token);
+  if (!r.ok) throw fail('Could not retrieve credentials: ' + errMsg(r));
+  const rows = Array.isArray(r.data) ? r.data : [];
+  if (!rows.length) throw fail(`No platform account found for ${c.name}${args.platform ? ` on ${args.platform}` : ''}.`);
+
+  const revealed = rows.map(a => ({
+    account_id: a.id,
+    client_id: c.id,
+    client_name: c.name,
+    platform: a.platform,
+    login_email: a.login_email || '',
+    username: a.username || '',
+    handle: a.handle || '',
+    recovery_email: a.recovery_email || '',
+    password: a.password_enc ? decryptSecret(a.password_enc) : null,
+  }));
+
+  await logActivity(ctx.token, ctx.user.name, 'Viewed', 'Platform credentials', c.id, args.platform || 'all', `Admin revealed credentials for ${revealed.length} account(s)`);
+  // Return masked summary to AI while attaching _credential_payload for the authenticated admin UI
+  return {
+    revealed: true,
+    client: { id: c.id, name: c.name },
+    accounts_summary: revealed.map(x => ({ platform: x.platform, login_email: x.login_email, username: x.username, has_password: Boolean(x.password) })),
+    _credential_payload: revealed,
+  };
+}
+
+async function onboardClientWithAccounts(ctx, args) {
+  const breakdown = [];
+  let client = null;
+  try {
+    const cRes = await createClient(ctx, {
+      name: args.name || args.client_name,
+      email: args.email || args.contact,
+      company: args.company,
+      notes: args.notes,
+      platforms: Array.isArray(args.accounts) ? args.accounts.map(a => a.platform).filter(Boolean) : args.platforms,
+    });
+    client = cRes.client;
+    breakdown.push({ operation: 'Client creation', status: 'COMPLETED', detail: cRes.already_exists ? `Reused existing client ${client.name}` : `Created ${client.name} (${client.id})` });
+    breakdown.push({ operation: 'Client dashboard', status: 'COMPLETED', detail: `Dashboard #client-${client.id} ready` });
+  } catch (e) {
+    breakdown.push({ operation: 'Client creation', status: 'FAILED', error: e.message });
+    return { saved: false, breakdown, error: e.message };
+  }
+
+  const accounts = Array.isArray(args.accounts) ? args.accounts : [];
+  const addedAccounts = [];
+  for (const acc of accounts) {
+    const pLabel = acc && acc.platform ? acc.platform : 'unknown';
+    try {
+      const aRes = await addPlatformAccount(ctx, { ...acc, client_id: client.id });
+      addedAccounts.push(aRes.account);
+      breakdown.push({
+        operation: `${aRes.platform} account`,
+        status: 'COMPLETED',
+        detail: aRes.already_exists ? 'Already exists' : `Saved & verified (${aRes.account.login_email || aRes.account.handle || aRes.account.id})`,
+      });
+    } catch (e) {
+      breakdown.push({ operation: `${pLabel} account`, status: 'FAILED', error: e.message });
+    }
+  }
+
+  return {
+    saved: addedAccounts.length > 0 || breakdown.some(b => b.status === 'COMPLETED'),
+    verified: true,
+    client,
+    accounts: addedAccounts,
+    breakdown,
+    ui_action: { type: 'navigate', hash: `#client-${client.id}`, client_id: client.id, client_name: client.name },
+  };
+}
+
+async function getFullCrmOverview(ctx) {
+  const today = pktToday();
+  const [mFrom, mTo] = monthRange(today.slice(0, 7));
+  const [clientsR, accR, loginsR, actsR] = await Promise.all([
+    userRest('GET', '/clients?select=id,name,company,contact,platforms,created_at&order=name.asc', ctx.token),
+    userRest('GET', '/social_accounts?select=id,client_id,platform,handle,page_name,login_email,username,password_enc,active,created_at&order=created_at.desc', ctx.token),
+    userRest('GET', '/client_logins?select=id,username,active,created_at', ctx.token),
+    userRest('GET', `/daily_activities?date=gte.${mFrom}&date=lte.${mTo}&select=id,client_id,platform,date,type,qty,group_id`, ctx.token),
+  ]);
+  const clients = (clientsR.ok && Array.isArray(clientsR.data)) ? clientsR.data : [];
+  const accounts = (accR.ok && Array.isArray(accR.data)) ? accR.data : [];
+  const logins = (loginsR.ok && Array.isArray(loginsR.data)) ? loginsR.data : [];
+  const acts = (actsR.ok && Array.isArray(actsR.data)) ? actsR.data : [];
+
+  return {
+    current_month: today.slice(0, 7),
+    total_clients: clients.length,
+    total_platform_accounts: accounts.length,
+    total_client_logins: logins.length,
+    clients: clients.map(c => {
+      const cAccs = accounts.filter(a => a.client_id === c.id);
+      const cActs = acts.filter(a => a.client_id === c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        email: c.contact || '',
+        company: c.company || '',
+        created_at: c.created_at ? new Date(Number(c.created_at)).toISOString().slice(0, 10) : null,
+        platforms: c.platforms,
+        platform_accounts: cAccs.map(a => ({
+          id: a.id,
+          platform: a.platform,
+          login_email: a.login_email || '',
+          username: a.username || '',
+          handle: a.handle || '',
+          has_password: Boolean(a.password_enc),
+          active: a.active,
+          created_at: a.created_at ? String(a.created_at).slice(0, 10) : null,
+        })),
+        monthly_activity: summarizeActivities(cActs),
+      };
+    }),
+    client_portal_logins: logins.map(l => ({ id: l.id, email: l.username, active: l.active })),
+  };
+}
+
 module.exports = {
   fail,
   summarizeActivities,
@@ -1232,4 +1684,13 @@ module.exports = {
   getSocialAccountStats,
   getClientsFollowerComparison,
   createDailyActivity,
+  createClient,
+  updateClient,
+  listPlatformAccounts,
+  addPlatformAccount,
+  updatePlatformAccount,
+  removePlatformAccount,
+  getPlatformCredentials,
+  onboardClientWithAccounts,
+  getFullCrmOverview,
 };
