@@ -212,9 +212,41 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
 .ai-ov.in{opacity:1}.ai-ov.out{opacity:0}
 .ai-panel{width:min(460px,100vw);height:100%;background:#fff;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(15,19,34,.22);transform:translateX(32px);transition:transform .24s cubic-bezier(.2,.8,.2,1)}
 .ai-ov.in .ai-panel{transform:none}
-.ai-hd{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);background:linear-gradient(135deg,#0f1322,#1b2a7a);color:#fff}
-.ai-hd .ai-av{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#0ea5e9);display:grid;place-items:center;flex:none}
-.ai-hd .ai-t{flex:1;min-width:0}.ai-hd b{display:block;font:600 16px "Inter Tight",sans-serif}.ai-hd small{display:block;font-size:12px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-hd{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid rgba(56,189,248,.28);background:radial-gradient(circle at 22% 50%,rgba(14,165,233,.28),transparent 58%),linear-gradient(135deg,#060b16,#0b1730 55%,#0e2247);color:#e0f7ff;position:relative;overflow:hidden}
+.ai-hd .ai-av{width:54px;height:54px;border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.22),rgba(6,11,22,.9) 72%);display:grid;place-items:center;flex:none;perspective:420px;box-shadow:0 0 18px rgba(34,211,238,.45),inset 0 0 12px rgba(56,189,248,.35)}
+.j-arc3d{width:48px;height:48px;transform-style:preserve-3d;transform:rotateX(16deg) rotateY(-12deg);transition:transform .4s ease,filter .3s ease;will-change:transform}
+.j-arc-outer{transform-origin:50px 50px;animation:jarvisSpin 18s linear infinite}
+.j-arc-inner{transform-origin:50px 50px;animation:jarvisSpinRev 11s linear infinite}
+.j-arc-core{transform-origin:50px 50px;animation:jarvisCorePulse 3.2s ease-in-out infinite}
+.ai-hd[data-s="recording"] .j-arc-outer,.ai-hd[data-s="wake_listening"] .j-arc-outer,.ai-hd[data-s="command_listening"] .j-arc-outer{animation-duration:6s;filter:drop-shadow(0 0 8px #22d3ee)}
+.ai-hd[data-s="processing"] .j-arc-outer,.ai-hd[data-s="transcribing"] .j-arc-outer,.ai-hd[data-s="understanding"] .j-arc-outer,.ai-hd[data-s="processing_audio"] .j-arc-outer{animation-duration:2.4s}
+.ai-hd[data-s="processing"] .j-arc-inner,.ai-hd[data-s="transcribing"] .j-arc-inner{animation-duration:1.6s}
+.ai-hd[data-s="speaking"] .j-arc3d,.ai-hd[data-s="speech_queued"] .j-arc3d,.ai-hd[data-s="speech_generating"] .j-arc3d{transform:rotateX(8deg) rotateY(8deg) scale(1.06)}
+.ai-hd[data-s="error"] .ai-av,.ai-hd[data-s="speech_error"] .ai-av{box-shadow:0 0 18px rgba(248,113,113,.65),inset 0 0 12px rgba(239,68,68,.4)}
+.ai-hd[data-s="error"] .j-arc-core,.ai-hd[data-s="speech_error"] .j-arc-core{filter:hue-rotate(155deg) saturate(1.5)}
+.j-wave{display:none;align-items:center;gap:2.5px;height:16px;margin-left:6px}
+.ai-hd[data-s="speaking"] .j-wave,.ai-hd[data-s="speech_queued"] .j-wave{display:inline-flex}
+.j-wave i{display:block;width:2.5px;height:6px;border-radius:2px;background:#38bdf8;animation:jWave 0.7s ease-in-out infinite alternate}
+.j-wave i:nth-child(2){animation-delay:.15s}.j-wave i:nth-child(3){animation-delay:.3s}.j-wave i:nth-child(4){animation-delay:.45s}
+@keyframes jarvisSpin{to{transform:rotate(360deg)}}
+@keyframes jarvisSpinRev{to{transform:rotate(-360deg)}}
+@keyframes jarvisCorePulse{0%,100%{opacity:.82;transform:scale(.96)}50%{opacity:1;transform:scale(1.05)}}
+@keyframes jWave{from{height:4px;opacity:.55}to{height:16px;opacity:1}}
+@media(prefers-reduced-motion:reduce){.j-arc-outer,.j-arc-inner,.j-arc-core,.j-wave i{animation:none!important}}
+.ai-hd .ai-t{flex:1;min-width:0}
+.ai-hd .j-brand{display:flex;align-items:center;gap:6px;font:700 16px "Inter Tight",sans-serif;letter-spacing:.22em;color:#7dd3fc;text-shadow:0 0 12px rgba(56,189,248,.6)}
+.ai-hd small{display:block;font-size:11.5px;color:#bae6fd;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+/* Custom CRM Wallpaper layer */
+.crm-wall{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;background-repeat:no-repeat;pointer-events:none;transition:opacity .25s ease}
+.crm-wall-ov{position:fixed;inset:0;z-index:-1;pointer-events:none;transition:background .25s ease}
+body.has-wall{background:transparent!important}
+body.has-wall .app{background:transparent}
+body.has-wall .side{background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+body.has-wall .top{background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+body.has-wall .card,body.has-wall .stat{background:rgba(255,255,255,.92);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.wall-prev{width:100%;height:140px;border-radius:12px;border:1px solid var(--line);background:#f1f4fa center/cover no-repeat;position:relative;overflow:hidden;display:grid;place-items:center;margin-bottom:12px}
+.wall-prev-ov{position:absolute;inset:0;pointer-events:none}
+.wall-prev span{position:relative;z-index:1;background:rgba(255,255,255,.9);padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;color:var(--ink);box-shadow:var(--sh)}
 .ai-hd .ib{color:#fff}.ai-hd .ib:hover{background:rgba(255,255,255,.14);color:#fff}
 .ai-ctx{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#f4f6fc;border-bottom:1px solid var(--line2);font-size:12.5px;color:var(--ink2);flex-wrap:wrap}
 .ai-ctx .sp{flex:1}
@@ -279,6 +311,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
       <button data-act="pCrmName" role="menuitem"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg>Change CRM name</button>
       <button data-act="pLogo" role="menuitem"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>Change CRM logo</button>
       <button data-act="pIcon" role="menuitem"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6M12 9v6"/></svg>Change CRM app icon</button>
+      <button data-act="pWallpaper" role="menuitem"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>Appearance &amp; wallpaper</button>
       <button data-act="logout" class="out" role="menuitem"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>Logout</button>
      </div>
     </div>
@@ -290,9 +323,15 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc);box-sh
  <nav class="bnav" id="bnav" aria-label="Main"></nav>
  <div class="fab-dock" aria-label="Quick actions">
   <button class="fab-c fab-ai" id="aiFab" data-act="openAI" data-state="idle" aria-label="Open JARVIS Assistant" title="JARVIS">
-   <span class="fab-tip">JARVIS · Say "Jarvis"</span>
+   <span class="fab-tip">J.A.R.V.I.S. · Say "Jarvis"</span>
    <span class="fab-wdot" title="Wake word active"></span>
-   <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+   <svg class="i" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+    <circle cx="50" cy="50" r="40" stroke="#7dd3fc" stroke-width="9" stroke-opacity=".85"/>
+    <circle cx="50" cy="50" r="40" stroke="#b45309" stroke-width="10" stroke-dasharray="9 16.1" stroke-linecap="butt"/>
+    <circle cx="50" cy="50" r="24" stroke="#e0f2fe" stroke-width="5"/>
+    <circle cx="50" cy="50" r="12" fill="#e0f2fe"/>
+    <path d="M50 24v14M28 63l12-7M72 63l-12-7" stroke="#0c192c" stroke-width="4" stroke-linecap="round"/>
+   </svg>
   </button>
   <button class="fab-c fab-daily" id="dailyFab" data-act="addAct" aria-label="Open Daily Report" title="Daily Report">
    <span class="fab-tip">Daily Report</span>
@@ -1467,6 +1506,72 @@ function mIcon(){let ic=S.settings.icon;modal({title:'Change CRM app icon',wide:
  <div class="box"><b>Status here:</b> manifest ${'<span class="pill ok">generated</span>'} · service worker <span class="pill ${SW==='active'?'ok':'warn'}">${SW==='active'?'active':'not available in this preview'}</span> · icon version <b>v${S.settings.iconVersion||1}</b>
  <ul><li><b>iPhone (Safari → Share → Add to Home Screen):</b> iOS copies the apple-touch-icon once, when added. After changing the icon, remove the app from the Home Screen and add it again.</li><li><b>Android (Chrome → Install app):</b> Chrome re-checks the manifest when the app is opened and updates the icon, usually within a day; it may ask to confirm the change.</li><li><b>Desktop (Chrome / Edge install button):</b> updates on a later launch, like Android. Safari on Mac re-reads it when the app is re-added to the Dock.</li><li><b>Versioned strategy:</b> each save bumps the version. In production, icons are served as <code>/icons/icon-192.png?v=N</code>, the manifest as <code>/manifest.webmanifest?v=N</code>, and the service worker cache is named <code>macrm-shell-vN</code>, so no browser keeps an old icon from cache.</li></ul></div>
  ${installEvt?`<button class="btn pri" style="margin-top:12px" data-act="install">${I('dl')} Install this app now</button>`:''}<p class="err" id="ierr"></p>`,foot:`<button class="btn ghost" data-x>Cancel</button><button class="btn pri" id="ics">Save app icon</button>`,onMount:w=>{const u=$('#icu',w);const pv=async()=>{const src=(!u.checked&&ic)||brandLogo();try{const[a,b,c]=await Promise.all([iconPng(src,180),iconPng(src,192),iconPng(src,512)]);$('#icp',w).innerHTML=`<figure><img src="${a}" width="60" height="60" alt=""><figcaption>Apple touch 180</figcaption></figure><figure><img src="${b}" width="64" height="64" alt=""><figcaption>Android 192</figcaption></figure><figure><img src="${c}" width="96" height="96" alt=""><figcaption>Android 512</figcaption></figure><figure><img src="${a}" width="20" height="20" style="border-radius:4px" alt=""><figcaption>Browser tab</figcaption></figure>`}catch(e){}};pv();u.onchange=pv;$('#icf',w).onchange=async e=>{try{ic=await readImg(e.target.files[0],512);u.checked=false;pv()}catch(x){$('#ierr',w).textContent=x.message}};$('#ics',w).onclick=async()=>{if(!u.checked&&!ic){$('#ierr',w).textContent='Upload an icon or use the CRM logo.';return}S.settings.icon=u.checked?null:ic;S.settings.iconVersion=(S.settings.iconVersion||1)+1;if(!await persist(()=>DB.settings()))return;log('Updated','CRM branding','','','App icon changed (v'+S.settings.iconVersion+')');save();applyBranding();registerSW();w.close();toast('App icon updated · version v'+S.settings.iconVersion,'ok')}}})}
+function mWallpaper(){
+ const WALL_KEY='crm_wallpaper_v1';
+ let saved={};try{saved=JSON.parse(localStorage.getItem(WALL_KEY)||'{}')}catch(e){}
+ let dataUrl=saved.dataUrl||'';
+ let brightness=Number(saved.brightness??90);
+ let overlay=Number(saved.overlay??45);
+ modal({title:'Appearance & Personalization',wide:true,body:`
+  <div class="wall-prev" id="wpPrev" style="${dataUrl?`background-image:url(${dataUrl});filter:brightness(${brightness}%)`:''}">
+   <div class="wall-prev-ov" id="wpOv" style="background:rgba(244,246,251,${overlay/100})"></div>
+   <span id="wpTxt">${dataUrl?'Custom wallpaper preview':'Default CRM background'}</span>
+  </div>
+  <label class="drop"><input type="file" accept="image/*" id="wpFile"><span class="dz">${I('img')}<b>Upload custom wallpaper</b><small>Choose a JPG, PNG, or WebP image from your device. Resized cleanly for fast loading.</small></span></label>
+  <div class="two" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+   <label class="f"><span>Wallpaper brightness (<b id="wpBrLbl">${brightness}%</b>)</span><input type="range" min="40" max="120" value="${brightness}" id="wpBr"></label>
+   <label class="f"><span>Readability overlay (<b id="wpOvLbl">${overlay}%</b>)</span><input type="range" min="15" max="85" value="${overlay}" id="wpOvRng"></label>
+  </div>
+  <p class="err" id="wperr"></p>`,
+  foot:`<button class="btn ghost" id="wpReset">Restore default</button><span style="flex:1"></span><button class="btn ghost" data-x>Cancel</button><button class="btn pri" id="wpSave">Apply wallpaper</button>`,
+  onMount:w=>{
+   const upd=()=>{
+    const pv=$('#wpPrev',w),ov=$('#wpOv',w),tx=$('#wpTxt',w);
+    $('#wpBrLbl',w).textContent=brightness+'%';
+    $('#wpOvLbl',w).textContent=overlay+'%';
+    if(dataUrl){pv.style.backgroundImage=`url(${dataUrl})`;pv.style.filter=`brightness(${brightness}%)`;tx.textContent='Custom wallpaper preview'}
+    else{pv.style.backgroundImage='none';pv.style.filter='none';tx.textContent='Default CRM background'}
+    ov.style.background=`rgba(244,246,251,${overlay/100})`;
+   };
+   $('#wpBr',w).oninput=e=>{brightness=Number(e.target.value);upd()};
+   $('#wpOvRng',w).oninput=e=>{overlay=Number(e.target.value);upd()};
+   $('#wpFile',w).onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;
+    try{dataUrl=await readImg(f,1600);upd()}catch(x){$('#wperr',w).textContent=x.message||'Could not read image.'}
+   };
+   $('#wpReset',w).onclick=()=>{
+    dataUrl='';brightness=90;overlay=45;
+    localStorage.removeItem(WALL_KEY);
+    applyWallpaper();w.close();toast('Default CRM background restored','ok');
+   };
+   $('#wpSave',w).onclick=()=>{
+    if(!dataUrl){$('#wperr',w).textContent='Upload a wallpaper image first, or click Restore default.';return}
+    try{localStorage.setItem(WALL_KEY,JSON.stringify({dataUrl,brightness,overlay}))}
+    catch(e){$('#wperr',w).textContent='Image is too large for browser storage. Try a smaller image.';return}
+    applyWallpaper();w.close();toast('Custom wallpaper applied','ok');
+   };
+  }});
+}
+function applyWallpaper(){
+ let wLayer=$('#crmWall'),ovLayer=$('#crmWallOv');
+ if(!wLayer){
+  wLayer=document.createElement('div');wLayer.id='crmWall';wLayer.className='crm-wall';
+  ovLayer=document.createElement('div');ovLayer.id='crmWallOv';ovLayer.className='crm-wall-ov';
+  document.body.prepend(ovLayer);document.body.prepend(wLayer);
+ }
+ let saved=null;try{saved=JSON.parse(localStorage.getItem('crm_wallpaper_v1')||'null')}catch(e){}
+ if(saved&&saved.dataUrl){
+  document.body.classList.add('has-wall');
+  wLayer.style.backgroundImage=`url(${saved.dataUrl})`;
+  wLayer.style.filter=`brightness(${saved.brightness??90}%)`;
+  wLayer.style.opacity='1';
+  ovLayer.style.background=`rgba(244,246,251,${(saved.overlay??45)/100})`;
+ }else{
+  document.body.classList.remove('has-wall');
+  wLayer.style.backgroundImage='none';wLayer.style.opacity='0';
+  ovLayer.style.background='transparent';
+ }
+}
 function mInstall(){if(installEvt){installEvt.prompt();installEvt.userChoice.then(r=>{if(r.outcome==='accepted')toast('App installed','ok');installEvt=null});return}
  modal({title:'Install the CRM app',body:`<div class="box"><ul style="margin:0"><li><b>iPhone / iPad:</b> open the CRM in Safari, tap Share, then <b>Add to Home Screen</b>.</li><li><b>Android:</b> open in Chrome, tap ⋮, then <b>Install app</b>.</li><li><b>Desktop:</b> in Chrome or Edge, click the install icon at the right of the address bar.</li></ul></div><p class="hint" style="margin-top:12px">Installing works from the deployed site (HTTPS with the service worker). Inside this preview frame, browsers don’t allow installation.</p>`,foot:`<button class="btn pri" data-x>Got it</button>`})}
 
@@ -1584,6 +1689,7 @@ function jSetState(st,statusText='',pulse=false){
   fab.classList.toggle('wake-on',AI.wakeOn&&(st==='wake_listening'||st==='command_listening'||st==='wake_detected'));
  }
  if(AI.el){
+  const hd=$('.ai-hd',AI.el);if(hd)hd.dataset.s=st;
   const badge=$('#jState',AI.el);
   if(badge){badge.dataset.s=st==='command_listening'?'listening':st==='wake_detected'?'wake':st;badge.textContent=JSTATE_LBL[st]||st}
   const micBtn=$('#aiMic',AI.el);
@@ -2559,11 +2665,36 @@ function aiToggleMic(){
  if(AI.longMode){jFinishLongRec();return}
  jStartLongRec();
 }
+function jArcReactorSvg(){
+ return`<svg class="j-arc3d" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+  <defs>
+   <radialGradient id="jCoreGlow" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#67e8f9"/><stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+   </radialGradient>
+  </defs>
+  <g class="j-arc-outer">
+   <circle cx="50" cy="50" r="39" stroke="#67e8f9" stroke-width="11" stroke-opacity=".85"/>
+   <circle cx="50" cy="50" r="39" stroke="#9a3412" stroke-width="13" stroke-dasharray="7.5 17" stroke-linecap="butt"/>
+   <circle cx="50" cy="50" r="39" stroke="#d97706" stroke-width="11" stroke-dasharray="5.5 19" stroke-dashoffset="-1" stroke-linecap="butt"/>
+   <circle cx="50" cy="50" r="45.5" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="2 22.5"/>
+  </g>
+  <g class="j-arc-inner">
+   <circle cx="50" cy="50" r="24.5" stroke="#cbd5e1" stroke-width="5.5"/>
+   <circle cx="50" cy="50" r="24.5" stroke="#0f172a" stroke-width="3" stroke-dasharray="2.5 5.2"/>
+   <path d="M50 23v14M26.5 63.5l12-7M73.5 63.5l-12-7" stroke="#64748b" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+  <g class="j-arc-core">
+   <circle cx="50" cy="50" r="19" fill="url(#jCoreGlow)"/>
+   <circle cx="50" cy="50" r="11.5" stroke="#e0f2fe" stroke-width="2.5" fill="#0ea5e9" fill-opacity=".35"/>
+   <circle cx="50" cy="50" r="6" fill="#ffffff"/>
+  </g>
+ </svg>`;
+}
 function openAI(){
  if(AI.open&&AI.el){aiUpdateCtxBar();jRenderDiag();return}
  const ov=document.createElement('div');ov.className='ai-ov';
  ov.innerHTML=`<div class="ai-panel" role="dialog" aria-modal="true" aria-label="JARVIS Personal AI Assistant">
-  <div class="ai-hd"><div class="ai-av">${I('spark')}</div><div class="ai-t"><b>JARVIS</b><small>Personal CRM Assistant · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
+  <div class="ai-hd" data-s="${AI.state}"><div class="ai-av">${jArcReactorSvg()}</div><div class="ai-t"><span class="j-brand">J.A.R.V.I.S.<span class="j-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span><small>Holographic CRM Core · English &amp; Urdu</small></div><button class="ib" id="aiStop" title="Stop speaking" aria-label="Stop speaking" hidden>${I('stop')}</button><button class="ib" id="aiMute" title="Mute voice replies" aria-label="Toggle voice mute">${I('vol')}</button><button class="ib" id="aiClr" title="Clear conversation" aria-label="Clear conversation">${I('trash')}</button><button class="ib" id="aiX" aria-label="Close">${I('x')}</button></div>
   <div class="j-wakebar"><button type="button" id="jWakeBtn">Enable Voice</button><button type="button" id="jRetryMic" hidden>Retry Mic</button><button type="button" id="jTestVoice" title="Verify JARVIS audible voice">Test Voice</button><button type="button" id="jSilBtn" title="Toggle end-of-speech auto-stop">Auto-stop: 3s silence</button><button type="button" id="jTasksBtn" title="View persistent task history">Tasks</button><button type="button" id="jSensBtn" title="Toggle wake-word sensitivity">Sens: Normal</button><button type="button" id="jDiagBtn" title="Toggle JARVIS diagnostics">Diag</button><span class="sp"></span><span class="pill warn" id="jSilentBadge" hidden>SILENT MODE</span><span class="j-state" id="jState" data-s="${AI.state}">${JSTATE_LBL[AI.state]||'Idle'}</span></div>
   <div class="j-diag" id="jDiag" hidden></div>
   <div class="j-diag" id="jTasks" hidden></div>
@@ -2669,7 +2800,7 @@ const ACT={
  pdf:(d,b)=>runExport(b,()=>exportPDF(UI.lastRep)),xls:(d,b)=>runExport(b,()=>exportXLS(UI.lastRep)),
  pPDF:(d,b)=>runExport(b,()=>portalReport('pdf')),pXLS:(d,b)=>runExport(b,()=>portalReport('xls')),pDetail:d=>pDetail(d.p),shareRep:()=>{if(UI.lastRep&&UI.lastRep.kind==='cmr')mShareReport(UI.lastRep)},pView:()=>pView(),
  proof:async d=>{const a=S.acts.find(x=>x.id===d.id);if(a)await getProof(a);if(a&&a.proof)modal({title:'Media proof',wide:true,body:`<img src="${a.proof}" alt="Proof" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">`,foot:`<button class="btn pri" data-x>Close</button>`})},
- forgot:()=>mForgot(),pName:()=>mName(),pCrmName:()=>mCrmName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),install:()=>mInstall(),
+ forgot:()=>mForgot(),pName:()=>mName(),pCrmName:()=>mCrmName(),pPic:()=>mPic(),pPass:()=>mPass(),pLogo:()=>mLogo(),pIcon:()=>mIcon(),pWallpaper:()=>mWallpaper(),install:()=>mInstall(),
  logout:async()=>{flushLogs();jStopWake(true);if(SES&&SES.role==='admin'&&!await confirmBox('Sign out of the admin panel?',{ok:'Logout',danger:false,title:'Logout'}))return;if(MODE==='cloud'){try{await SB.auth.signOut()}catch(e){}ME=null;S=emptyS();await loadSettingsCloud().catch(()=>{})}setSes(null);history.replaceState(null,'',location.pathname+location.search);toast('Signed out');showLogin()},
  resetDemo:async()=>{if(!await confirmBox('Replace all data in this browser with fresh demo data? Everything you added will be removed.',{ok:'Reset demo data'}))return;S=seed();save();applyBranding();UI.lastRep=null;toast('Demo data restored','ok');render()}};
 async function runExport(btn,fn){if(btn.disabled)return;const h=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Preparing…';try{await fn()}catch(e){console.error(e);toast('Export failed: '+e.message,'bad')}finally{btn.disabled=false;btn.innerHTML=h}}
@@ -2712,7 +2843,7 @@ async function start(){
   if(LERR)setTimeout(()=>toast(/expired|invalid/i.test(LERR)?'This reset link has expired or was already used. Ask for a new one.':LERR,'bad'),400);
   if(REC&&ME){recShown=true;setTimeout(mNewPw,600)}
   SB.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY'&&!recShown){recShown=true;setTimeout(mNewPw,300)}if(ev==='SIGNED_OUT'&&ME){ME=null;S=emptyS();loadSettingsCloud().finally(()=>{setSes(null);showLogin()})}});}
- STARTED=true;applyBranding();platformPngs();registerSW();boot();
+ STARTED=true;applyBranding();applyWallpaper();platformPngs();registerSW();boot();
 }
 let STARTED=false;start();
 if(document.readyState==='complete')detectFA();else addEventListener('load',detectFA);addEventListener('fa-css',detectFA);if(window.__faCss)detectFA();
