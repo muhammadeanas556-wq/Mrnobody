@@ -1469,10 +1469,11 @@ const JSTATE_LBL={
 const AI={
  open:false,el:null,history:[],messages:[],muted:false,state:'idle',
  activeClient:null,wakeOn:false,sensitivity:localStorage.getItem(JSENS_KEY)||'normal',
- silenceMs:Number(localStorage.getItem(JSIL_KEY))||4500, // 4500ms, 7000ms, or 0 (Manual only)
+ silenceMs:(()=>{const v=localStorage.getItem(JSIL_KEY);return(v===null||v==='')?7000:Number(v)})(), // 4500ms, 7000ms, 10000ms, or 0 (Manual only)
  micStream:null,rec:null,recActive:false,restartTimer:0,silenceTimer:0,speakWatchdog:0,
  longMode:false,longPaused:false,longBuf:'',longInterim:'',longStartMs:0,longElapsedMs:0,longTimerIv:0,
- mediaRec:null,audioChunks:[],audioMime:'audio/webm',lastSpeechAt:0,autoFinishIv:0,
+ mediaRec:null,audioChunks:[],audioMime:'audio/webm',lastSpeechAt:0,hasHeardSpeech:false,autoFinishIv:0,
+ vadCtx:null,vadSrc:null,vadIv:0,
  errStreak:0,lastWakeAt:0,lastSentText:'',lastSentAt:0,
  audio:null,reqAbort:null,cachedVoice:null,showDiag:false,showTasks:false,
  tasks:(()=>{try{return JSON.parse(localStorage.getItem(JTASKS_KEY)||'[]')}catch(e){return[]}})(),
@@ -1795,7 +1796,7 @@ async function aiSend(text,{fromVoice=false}={}){
  jStopRec();
  const ac=new AbortController();
  AI.reqAbort=ac;
- const reqTimer=setTimeout(()=>{try{ac.abort()}catch(e){}},32000); // Hard 32s frontend timeout (matches 25s backend budget + 30s Vercel maxDuration)
+ const reqTimer=setTimeout(()=>{try{ac.abort()}catch(e){}},35000); // Hard 35s frontend timeout (matches 26s backend budget + 30s Vercel maxDuration)
  AI.messages.push({role:'user',text});aiRenderMsgs();
  jSetState('processing','JARVIS is thinking…',false);
  const t0=performance.now();
@@ -1828,8 +1829,8 @@ async function aiSend(text,{fromVoice=false}={}){
   if(j.notification&&j.notification.title){toast(j.notification.title,j.notification.kind||'ok')}
   if(Array.isArray(j.uiActions)){for(const act of j.uiActions){if(act.type==='navigate'&&act.hash){location.hash=act.hash;toast('JARVIS opened '+(act.client_name||'client profile'),'ok')}}}
   const afterReply=()=>{
-   if(fromVoice||AI.wakeOn){
-    jStartEngine('command_listening');
+   if(AI.wakeOn){
+    jStartEngine('wake_listening');
    }else{
     jSetState('completed');setTimeout(()=>{if(AI.state==='completed')jSetState('idle')},1200);
    }
@@ -1900,20 +1901,22 @@ function jStartEngine(mode){
     if(!hit)return;
     const now=Date.now();
     if(now-AI.lastWakeAt<2200)return; // Prevent duplicate wake triggers
-    // If user is still speaking a trailing command after "Jarvis", wait briefly for final result
-    if(hit.trailing&&!finalTxt&&hit.trailing.length<12)return;
+    if(hit.trailing&&!finalTxt&&hit.trailing.length<8)return;
     handled=true;AI.lastWakeAt=now;AI.diag.wakeCount++;
     jLog('Wake word detected');
     jStopRec();
     jChime();
     jSetState('wake_detected','Wake word "Jarvis" detected',true);
     if(!AI.open)openAI();
+    if(hit.trailing&&jHandleVoiceControl(hit.trailing)){
+     return;
+    }
     if(hit.trailing&&hit.trailing.length>=3){
-     aiSend(hit.trailing,{fromVoice:true});
+     // Transition immediately into long-form MediaRecorder + VAD so multi-sentence commands are NEVER cut off!
+     jStartLongRec(hit.trailing);
     }else{
      AI.messages.push({role:'model',text:'Yes, Sir?'});aiRenderMsgs();
-     // Brief 140ms pause lets iOS Safari switch audio session from mic capture back to loudspeaker
-     setTimeout(()=>aiSpeak('Yes, Sir?',()=>jStartEngine('command_listening')),140);
+     setTimeout(()=>aiSpeak('Yes, Sir?',()=>jStartLongRec()),140);
     }
     return;
    }
@@ -2060,7 +2063,7 @@ function jStartLongSegment(){
   AI.rec=rec;AI.recActive=true;AI.diag.mic='active';
   rec.onresult=e=>{
    if(AI.rec!==rec||!AI.longMode||AI.longPaused)return;
-   AI.lastSpeechAt=Date.now();
+   AI.lastSpeechAt=Date.now();AI.hasHeardSpeech=true;
    let fin='',inter='';
    for(let i=e.resultIndex;i<e.results.length;i++){
     const t=e.results[i][0]&&e.results[i][0].transcript||'';
@@ -2083,14 +2086,48 @@ function jStartLongSegment(){
   rec.start();
  }catch(e){jLog('Long SR start skipped')}
 }
-async function jStartLongRec(){
+function jStopVad(){
+ clearInterval(AI.vadIv);AI.vadIv=0;
+ if(AI.vadSrc){try{AI.vadSrc.disconnect()}catch(e){}AI.vadSrc=null}
+ if(AI.vadCtx){try{AI.vadCtx.close()}catch(e){}AI.vadCtx=null}
+}
+function jStartVad(stream){
+ jStopVad();
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC||!stream)return;
+  const ctx=new AC();
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+  const src=ctx.createMediaStreamSource(stream);
+  const an=ctx.createAnalyser();
+  an.fftSize=1024;
+  src.connect(an);
+  const buf=new Float32Array(an.fftSize);
+  let noiseFloor=0.008;
+  AI.vadCtx=ctx;AI.vadSrc=src;
+  AI.vadIv=setInterval(()=>{
+   if(!AI.longMode||AI.longPaused)return;
+   an.getFloatTimeDomainData(buf);
+   let sum=0;for(let i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
+   const rms=Math.sqrt(sum/buf.length);
+   const thresh=Math.max(0.015,noiseFloor*2.4);
+   if(rms>thresh){
+    AI.lastSpeechAt=Date.now();AI.hasHeardSpeech=true;
+    AI.hasHeardSpeech=true;
+   }else{
+    noiseFloor=noiseFloor*0.95+rms*0.05;
+   }
+  },100);
+ }catch(e){jLog('VAD unavailable: '+(e&&e.message))}
+}
+async function jStartLongRec(seedText=''){
  jUnlockAudio();aiStopAudio(false);jStopRec();
- AI.longMode=true;AI.longPaused=false;AI.longBuf='';AI.longInterim='';
- AI.audioChunks=[];AI.lastSpeechAt=0;
+ AI.longMode=true;AI.longPaused=false;AI.longBuf=String(seedText||'').trim();AI.longInterim='';
+ AI.audioChunks=[];AI.lastSpeechAt=Date.now();AI.hasHeardSpeech=Boolean(AI.longBuf);
  AI.longStartMs=Date.now();AI.longElapsedMs=0;
  jSetState('recording','Recording English / Urdu — pause naturally while thinking…',true);
 
- // Start complete MediaRecorder capture (preserves full 1-5+ min bilingual audio including final words)
+ // Start complete MediaRecorder capture (24kbps Opus keeps 5+ min in a single <1MB valid container!)
  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&typeof MediaRecorder!=='undefined'){
   try{
    const alive=AI.micStream&&AI.micStream.getAudioTracks().some(t=>t.readyState==='live');
@@ -2098,10 +2135,13 @@ async function jStartLongRec(){
    AI.diag.perm='granted';AI.diag.mic='active';
    const mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':(MediaRecorder.isTypeSupported('audio/webm')?'audio/webm':'audio/mp4');
    AI.audioMime=mime.split(';')[0];
-   const mr=new MediaRecorder(AI.micStream,{mimeType:mime});
+   let mr;
+   try{mr=new MediaRecorder(AI.micStream,{mimeType:mime,audioBitsPerSecond:24000})}
+   catch(optErr){mr=new MediaRecorder(AI.micStream,{mimeType:mime})}
    AI.mediaRec=mr;
    mr.ondataavailable=e=>{if(e.data&&e.data.size>0)AI.audioChunks.push(e.data)};
    mr.start(1000); // Emit 1s chunks continuously so nothing is ever lost on pause/stop
+   jStartVad(AI.micStream);
   }catch(e){
    jLog('MediaRecorder unavailable, using browser SR: '+(e&&e.message));
    AI.mediaRec=null;
@@ -2109,11 +2149,12 @@ async function jStartLongRec(){
  }
  clearInterval(AI.longTimerIv);AI.longTimerIv=setInterval(jUpdateRecBar,500);
  clearInterval(AI.autoFinishIv);
- // End-of-speech silence detector (only triggers after continuous silence > AI.silenceMs AND speech was heard)
+ // End-of-speech silence detector: requires real speech detected (VAD or SR), >=2.5s elapsed, and continuous silence >= AI.silenceMs
  AI.autoFinishIv=setInterval(()=>{
-  if(!AI.longMode||AI.longPaused||!AI.silenceMs||!AI.lastSpeechAt)return;
-  if(Date.now()-AI.lastSpeechAt>=AI.silenceMs){jLog('End-of-speech silence reached');jFinishLongRec()}
- },400);
+  if(!AI.longMode||AI.longPaused||!AI.silenceMs||!AI.hasHeardSpeech)return;
+  const elapsed=AI.longElapsedMs+Math.max(0,Date.now()-AI.longStartMs);
+  if(elapsed>=2500&&Date.now()-AI.lastSpeechAt>=AI.silenceMs){jLog('End-of-speech silence reached');jFinishLongRec()}
+ },300);
  jUpdateRecBar();jStartLongSegment();
 }
 function jPauseResumeLongRec(){
@@ -2135,18 +2176,31 @@ function jPauseResumeLongRec(){
 }
 async function jTranscribeAudioChunks(chunks,mime){
  const tok=await aiToken();if(!tok)throw new Error('Sign in required for audio transcription.');
- // Group raw 1s MediaRecorder chunks into ordered <=2.2MB upload segments (handles 5+ min audio cleanly!)
- const MAX_SEG=2.2*1024*1024,segments=[];let cur=[],curSize=0;
- for(const c of chunks){
-  if(curSize+c.size>MAX_SEG&&cur.length){segments.push(new Blob(cur,{type:mime}));cur=[];curSize=0}
-  cur.push(c);curSize+=c.size;
+ const nav=currentNavContext();
+ const activeClientName=nav.inProfile?nav.clientName:(AI.activeClient?AI.activeClient.name:'');
+ const knownClients=(S&&Array.isArray(S.clients))?S.clients.map(c=>c.name).filter(Boolean).slice(0,50):[];
+ const totalSize=chunks.reduce((s,c)=>s+c.size,0);
+ const MAX_SEG=2.8*1024*1024;
+ const segments=[];
+ if(totalSize<=MAX_SEG){
+  // Keep entire recording in ONE header-complete container so no chunks are headerless
+  segments.push(new Blob(chunks,{type:mime}));
+ }else{
+  // For ultra-long (>2.8MB) recordings, keep chunks[0] init header on each segment and deduplicate via previousContext
+  const initChunk=chunks[0];
+  let cur=[initChunk],curSize=initChunk.size;
+  for(let i=1;i<chunks.length;i++){
+   const c=chunks[i];
+   if(curSize+c.size>MAX_SEG&&cur.length>1){segments.push(new Blob(cur,{type:mime}));cur=[initChunk];curSize=initChunk.size}
+   cur.push(c);curSize+=c.size;
+  }
+  if(cur.length>1||segments.length===0)segments.push(new Blob(cur,{type:mime}));
  }
- if(cur.length)segments.push(new Blob(cur,{type:mime}));
  let combined='';
  for(let i=0;i<segments.length;i++){
   jSetState('transcribing',segments.length>1?`Transcribing audio segment ${i+1} of ${segments.length}…`:'Transcribing bilingual audio (English / Urdu)…',false);
   const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||'').split(',')[1]||'');fr.onerror=rej;fr.readAsDataURL(segments[i])});
-  const r=await fetch('/api/jarvis-transcribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime,previousContext:combined.slice(-160)})});
+  const r=await fetch('/api/jarvis-transcribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({audioBase64:b64,mimeType:mime,previousContext:combined.slice(-200),activeClientName,knownClients})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(j.error||`Transcription failed on segment ${i+1} (HTTP ${r.status})`);
   if(j.transcript)combined=jAppendSegment(combined,j.transcript);
@@ -2157,18 +2211,20 @@ async function jFinishLongRec(){
  if(!AI.longMode)return;
  clearInterval(AI.longTimerIv);AI.longTimerIv=0;
  clearInterval(AI.autoFinishIv);AI.autoFinishIv=0;
+ jStopVad();
  AI.longMode=false;AI.longPaused=false;
  jStopRec();jUpdateRecBar();
  const inp=AI.el&&$('#aiIn',AI.el);
+ const seedPrefix=AI.longBuf.trim();
  const liveFallback=((inp&&inp.value.trim())||jAppendSegment(AI.longBuf,AI.longInterim)).trim();
  AI.longBuf='';AI.longInterim='';
 
- // Finalize MediaRecorder and wait 260ms so final words spoken right before Stop are NEVER discarded!
+ // Finalize MediaRecorder and wait 320ms so final words spoken right before Stop are NEVER discarded!
  if(AI.mediaRec&&AI.mediaRec.state!=='inactive'){
   jSetState('processing_audio','Finalizing audio recording…',false);
   await new Promise(res=>{
    const mr=AI.mediaRec;
-   mr.onstop=()=>setTimeout(res,260);
+   mr.onstop=()=>setTimeout(res,320);
    try{mr.requestData()}catch(e){}
    try{mr.stop()}catch(e){res()}
   });
@@ -2177,21 +2233,21 @@ async function jFinishLongRec(){
  const chunks=AI.audioChunks.slice();AI.audioChunks=[];
  if(!AI.wakeOn)jReleaseMicStream();
 
- let finalTranscript=liveFallback;
+ let finalTranscript='';
  if(MODE==='cloud'&&chunks.length&&CFG&&CFG.jarvisReady){
   try{
    const serverTxt=await jTranscribeAudioChunks(chunks,AI.audioMime);
-   if(serverTxt)finalTranscript=serverTxt;
+   if(serverTxt)finalTranscript=seedPrefix&&!serverTxt.toLowerCase().startsWith(seedPrefix.slice(0,12).toLowerCase())?jAppendSegment(seedPrefix,serverTxt):serverTxt;
   }catch(e){
    jLog('Audio transcribe err: '+e.message);
-   // Never execute an incomplete/failed recording blindly — keep fallback in box for user review if empty
-   if(!finalTranscript){
-    jSetState('error');
-    AI.messages.push({kind:'err',text:'Audio transcription failed: '+e.message+'. Please try again or type your instruction.'});aiRenderMsgs();
-    return;
-   }
-   toast('Used browser live transcript (server audio transcription unavailable).');
+   // Never execute an unverified/mangled browser SR transcript blindly — let user review/edit if fallback exists
+   jSetState('error');
+   AI.messages.push({kind:'err',text:'Audio transcription failed: '+e.message+'. Please try again or review the text below.'});aiRenderMsgs();
+   if(inp&&liveFallback)inp.value=liveFallback;
+   return;
   }
+ }else{
+  finalTranscript=liveFallback;
  }
  if(!finalTranscript){
   toast('No speech was captured. Try recording again or type your command.','bad');
@@ -2204,6 +2260,7 @@ async function jFinishLongRec(){
 function jCancelLongRec(){
  clearInterval(AI.longTimerIv);AI.longTimerIv=0;
  clearInterval(AI.autoFinishIv);AI.autoFinishIv=0;
+ jStopVad();
  AI.longMode=false;AI.longPaused=false;AI.longBuf='';AI.longInterim='';
  if(AI.mediaRec&&AI.mediaRec.state!=='inactive'){try{AI.mediaRec.stop()}catch(e){}}
  AI.mediaRec=null;AI.audioChunks=[];
@@ -2228,7 +2285,7 @@ function openAI(){
   <div class="ai-ctx"><span id="aiCtxLbl"></span><span class="sp"></span>${CFG&&CFG.jarvisReady?'<span class="pill ok">Online</span>':'<span class="pill warn">Offline</span>'}</div>
   <div class="ai-msgs" id="aiMsgs"></div>
   <div class="ai-status" id="aiSt" hidden></div>
-  <div class="j-recbar" id="jRecBar" hidden><span class="ai-pulse"></span><span class="j-tmr" id="jRecTmr">00:00</span><span id="jRecLbl">Recording…</span><span class="sp"></span><button type="button" id="jRecPause">Pause</button><button type="button" class="go" id="jRecDone">Finish &amp; Send</button><button type="button" id="jRecCancel">Cancel</button></div>
+  <div class="j-recbar" id="jRecBar" hidden><span class="ai-pulse"></span><span class="j-tmr" id="jRecTmr">00:00</span><span id="jRecLbl">Recording…</span><span class="sp"></span><button type="button" id="jRecPause">Pause</button><button type="button" class="go" id="jRecDone">Stop &amp; Send</button><button type="button" id="jRecCancel">Cancel</button></div>
   <form class="ai-bar" id="aiForm" novalidate><button type="button" class="ai-mic" id="aiMic" aria-label="Record voice command to JARVIS" title="Record voice command (tap again to finish)">${I('mic')}</button><input id="aiIn" placeholder="Command JARVIS (English / Urdu / Roman Urdu)…" autocomplete="off"><button type="submit" class="ai-send" aria-label="Send">${I('send')}</button></form>
  </div>`;
  document.body.appendChild(ov);AI.el=ov;AI.open=true;
@@ -2246,7 +2303,7 @@ function openAI(){
  $('#jWakeBtn',ov).onclick=()=>{jUnlockAudio();if(AI.wakeOn)jStopWake();else jEnableVoiceMode()};
  $('#jRetryMic',ov).onclick=()=>{jUnlockAudio();jReleaseMicStream();jEnableVoiceMode()};
  $('#jTestVoice',ov).onclick=()=>{jUnlockAudio();AI.muted=false;aiUpdateCtxBar();aiSpeak('Systems online, Sir. JARVIS voice output is working properly.',()=>jSetState('idle'))};
- $('#jSilBtn',ov).onclick=()=>{AI.silenceMs=AI.silenceMs===4500?7000:AI.silenceMs===7000?0:4500;localStorage.setItem(JSIL_KEY,String(AI.silenceMs));aiUpdateCtxBar();jUpdateRecBar()};
+ $('#jSilBtn',ov).onclick=()=>{AI.silenceMs=AI.silenceMs===7000?10000:AI.silenceMs===10000?0:AI.silenceMs===0?4500:7000;localStorage.setItem(JSIL_KEY,String(AI.silenceMs));aiUpdateCtxBar();jUpdateRecBar()};
  $('#jTasksBtn',ov).onclick=()=>{AI.showTasks=!AI.showTasks;$('#jTasksBtn',ov).classList.toggle('on',AI.showTasks);jRenderTasks();if(AI.showTasks)jLoadServerTasks()};
  $('#jSensBtn',ov).onclick=()=>{AI.sensitivity=AI.sensitivity==='strict'?'normal':'strict';localStorage.setItem(JSENS_KEY,AI.sensitivity);aiUpdateCtxBar();jRenderDiag()};
  $('#jDiagBtn',ov).onclick=()=>{AI.showDiag=!AI.showDiag;aiUpdateCtxBar();jRenderDiag()};

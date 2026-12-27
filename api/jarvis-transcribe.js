@@ -6,7 +6,7 @@ const {
 } = require('./_supa');
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per chunk (fits safely under Vercel 4.5 MB body limit)
-const TRANSCRIBE_TIMEOUT_MS = 22000;
+const TRANSCRIBE_TIMEOUT_MS = 26000;
 
 function makeEndpoint(type, model, apiKey) {
   const m = encodeURIComponent(model);
@@ -81,7 +81,11 @@ async function handle(req, res) {
   const body = await readBody(req, MAX_PAYLOAD_BYTES);
   const b64 = String(body.audioBase64 || '').trim();
   const mime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
-  const prevContext = String(body.previousContext || '').trim().slice(-200);
+  const prevContext = String(body.previousContext || '').trim().slice(-240);
+  const activeClientName = String(body.activeClientName || '').trim().slice(0, 120);
+  const knownClients = Array.isArray(body.knownClients)
+    ? body.knownClients.map(c => String(c || '').trim()).filter(Boolean).slice(0, 50)
+    : [];
 
   if (!b64) return send(res, 400, { error: 'Audio data is required.' });
   if (!/^audio\/(webm|mp4|mpeg|ogg|wav|x-m4a|mp3|aac)$/i.test(mime)) {
@@ -90,11 +94,16 @@ async function handle(req, res) {
 
   const promptText = [
     'Transcribe the complete audio recording accurately for a Social Media CRM assistant named JARVIS.',
-    'The speaker may speak English, Urdu, Roman Urdu, or a natural mix of English and Urdu.',
-    'RULES:',
-    '1. Transcribe EVERY SINGLE SENTENCE from start to finish. Do NOT summarize, do NOT omit the last sentence, and do NOT invent missing words.',
-    '2. Write English parts in standard English, and write ALL spoken Urdu parts in clean, natural ROMAN URDU (using English alphabet letters, e.g., "Aaj ki reports check karo", "Maine aaj ek post publish ki hai").',
-    '3. Preserve exact client names, numbers (e.g., 68, 100, 25000), dates, platform names (Instagram, Facebook, TikTok, YouTube, LinkedIn), and CRM terms (Reel, Post, Daily Activity, Followers, Views, Reach).',
+    'The speaker may speak English, spoken Urdu, Roman Urdu, or a natural code-switched mix of English and Urdu.',
+    'CRITICAL TRANSCRIPTION RULES:',
+    '1. Transcribe EVERY SINGLE SENTENCE from start to finish in exact order. Do NOT summarize, do NOT skip middle or final sentences, and do NOT drop final words.',
+    '2. Write English speech in standard English.',
+    '3. Write ALL spoken Urdu speech in clean, natural ROMAN URDU using English alphabet letters (for example: "Mentors Global Institution ke followers check karo aur aaj ki report update kar do.", "Maine aaj ek post publish ki hai, isko daily activity mein add kar do."). NEVER translate Urdu words into unrelated English homophones, and NEVER write Urdu/Arabic script in the "transcript" field.',
+    '4. For mixed English and Urdu speech, preserve English words in English and Urdu words in Roman Urdu naturally.',
+    '5. Preserve exact client names, numbers (e.g., 68, 100, 25000), dates, platform names (Instagram, Facebook, TikTok, YouTube, LinkedIn, X), and CRM terms (Reel, Post, Story, Daily Activity, Followers, Views, Reach).',
+    '6. Do NOT silently guess unclear words. If a word is genuinely unintelligible, write [unclear].',
+    activeClientName ? `Currently selected CRM client: "${activeClientName}".` : '',
+    knownClients.length ? `Known CRM client names for spelling reference: ${knownClients.join(', ')}.` : '',
     prevContext ? `Previous audio segment ended with: "${prevContext}" (continue smoothly without repeating words already in the previous segment).` : '',
     'Return STRICT JSON ONLY with keys: {"language":"english|urdu|mixed","transcript":"full English / Roman Urdu transcript","urdu_script":"optional original Urdu script if Urdu was spoken, else empty string"}.',
   ].filter(Boolean).join('\n');
@@ -109,13 +118,12 @@ async function handle(req, res) {
     }],
     generationConfig: {
       temperature: 0.1,
-      maxOutputTokens: 2048,
+      maxOutputTokens: 4096,
       responseMimeType: 'application/json',
-      thinkingConfig: { thinkingLevel: 'LOW' },
     },
   };
 
-  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-3.8-flash-lite'].filter(Boolean))];
+  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))];
   const types = ai.geminiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex'];
 
   let data = null;
@@ -127,7 +135,7 @@ async function handle(req, res) {
         break outer;
       } catch (e) {
         lastErr = e;
-        if (e.status === 400) throw e;
+        if (e.status === 400 && !/model|thinking|generationConfig/i.test(e.message || '')) throw e;
       }
     }
   }
