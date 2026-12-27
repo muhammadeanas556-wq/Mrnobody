@@ -9,51 +9,8 @@ const {
 const { executeTool } = require('./_ai_tools');
 const { runJarvisStep, saveJobCheckpoint, stripMarkdownForSpeech } = require('./_jarvis_runner');
 
-const MAX_TOOL_ROUNDS = 10;
 const MAX_HISTORY_TURNS = 6;
 const MAX_MESSAGE_CHARS = 16000; // Supports 5+ minute spoken instructions
-const PER_ATTEMPT_TIMEOUT_MS = 9500; // Fail over fast to fallback model within Vercel 30s limit
-const TOTAL_GEMINI_BUDGET_MS = 24000; // Matches vercel.json maxDuration: 30 with safe 6s buffer
-const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
-const MAX_RETRIES_PER_MODEL = 1;
-
-// Per-serverless-instance endpoint & model cache + per-model circuit breaker
-let CACHED_ENDPOINT_TYPE = null;
-let CACHED_MODEL = null;
-const CIRCUIT = new Map(); // model -> { fails, openUntil }
-
-function circuitIsOpen(model) {
-  const c = CIRCUIT.get(model);
-  if (!c) return false;
-  if (c.openUntil && Date.now() < c.openUntil) return true;
-  if (c.openUntil && Date.now() >= c.openUntil) {
-    // Half-open recovery
-    c.openUntil = 0;
-    c.fails = 1;
-  }
-  return false;
-}
-function recordCircuitFailure(model) {
-  const c = CIRCUIT.get(model) || { fails: 0, openUntil: 0 };
-  c.fails++;
-  if (c.fails >= 2) c.openUntil = Date.now() + 45000; // open for 45s after 2 consecutive transient failures
-  CIRCUIT.set(model, c);
-}
-function recordCircuitSuccess(model) {
-  CIRCUIT.set(model, { fails: 0, openUntil: 0 });
-}
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
-}
-
-function backoffMs(attempt, retryAfterHeader) {
-  const ra = Number(retryAfterHeader);
-  if (Number.isFinite(ra) && ra > 0 && ra <= 2) return Math.round(ra * 1000);
-  const base = 250 * Math.pow(2, attempt);
-  const jitter = Math.floor(Math.random() * 150);
-  return Math.min(900, base + jitter);
-}
 
 function buildSystemInstruction(ctx) {
   const today = pktToday();
@@ -758,15 +715,6 @@ function formatUpstreamError(e) {
     return { status: 503, error: 'AI service is temporarily busy. Please try again in a moment, Sir.' };
   }
   return { status: 502, error: 'JARVIS could not reach the AI service. Please try again, Sir.' };
-}
-
-function stripMarkdownForSpeech(text) {
-  return String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[*_`#>|]/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 module.exports = async (req, res) => {

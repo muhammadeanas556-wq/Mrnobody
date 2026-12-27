@@ -491,6 +491,8 @@ const TOOL_DECLARATIONS = [
       properties: {
         name: { type: 'STRING' },
         email: { type: 'STRING' },
+        password: { type: 'STRING', description: 'Optional shared password if applying to all requested platforms.' },
+        platforms: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional list of platform names if accounts array is not provided.' },
         company: { type: 'STRING' },
         notes: { type: 'STRING' },
         accounts: {

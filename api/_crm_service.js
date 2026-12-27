@@ -1594,7 +1594,15 @@ async function onboardClientWithAccounts(ctx, args) {
     return { saved: false, breakdown, error: e.message };
   }
 
-  const accounts = Array.isArray(args.accounts) ? args.accounts : [];
+  let accounts = Array.isArray(args.accounts) ? args.accounts : [];
+  if (!accounts.length && Array.isArray(args.platforms) && args.platforms.length) {
+    accounts = args.platforms.map(p => ({
+      platform: p,
+      login_email: args.login_email || args.email || args.contact || undefined,
+      username: args.username || undefined,
+      password: args.password || undefined,
+    }));
+  }
   const addedAccounts = [];
   for (const acc of accounts) {
     const pLabel = acc && acc.platform ? acc.platform : 'unknown';
