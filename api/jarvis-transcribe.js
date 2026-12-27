@@ -7,6 +7,7 @@ const {
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per chunk (fits safely under Vercel 4.5 MB body limit)
 const TRANSCRIBE_TIMEOUT_MS = 26000;
+let CACHED_ENDPOINT_TYPE = null;
 
 function makeEndpoint(type, model, apiKey) {
   const m = encodeURIComponent(model);
@@ -60,7 +61,16 @@ module.exports = async (req, res) => {
     console.error('[api/jarvis-transcribe]', e && e.status, e && e.message);
     if (!res.writableEnded) {
       const code = e && e.status ? e.status : 500;
-      send(res, code, { error: e && e.isUpstream ? e.message : safeError(e, 'Audio transcription failed.') });
+      const friendly = code === 401 || code === 403
+        ? 'Transcription authentication failed. Check GEMINI_API_KEY on the server.'
+        : code === 404
+          ? 'Transcription AI model unavailable (404).'
+          : code === 429
+            ? 'Transcription rate limit reached. Please retry in a moment.'
+            : code === 504
+              ? 'Audio transcription timed out. Please retry.'
+              : (e && e.isUpstream ? 'Could not transcribe audio right now. Please retry.' : safeError(e, 'Audio transcription failed.'));
+      send(res, code, { error: friendly });
     }
   }
 };
@@ -120,11 +130,14 @@ async function handle(req, res) {
       temperature: 0.1,
       maxOutputTokens: 4096,
       responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: 'LOW' },
     },
   };
 
-  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))];
-  const types = ai.geminiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex'];
+  const models = [...new Set([ai.geminiModel, ai.geminiFallbackModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))];
+  const types = CACHED_ENDPOINT_TYPE
+    ? [CACHED_ENDPOINT_TYPE, CACHED_ENDPOINT_TYPE === 'vertex' ? 'studio' : 'vertex']
+    : (ai.geminiKey.startsWith('AQ.') ? ['vertex', 'studio'] : ['studio', 'vertex']);
 
   let data = null;
   let lastErr = null;
@@ -132,6 +145,7 @@ async function handle(req, res) {
     for (const type of types) {
       try {
         data = await callTranscribeOnce(makeEndpoint(type, mdl, ai.geminiKey), payload, ai.geminiKey);
+        CACHED_ENDPOINT_TYPE = type;
         break outer;
       } catch (e) {
         lastErr = e;

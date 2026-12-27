@@ -9,7 +9,7 @@ const {
 const { TOOL_DECLARATIONS, executeTool } = require('./_ai_tools');
 
 const MAX_TOOL_ROUNDS = 10;
-const MAX_HISTORY_TURNS = 10;
+const MAX_HISTORY_TURNS = 6;
 const MAX_MESSAGE_CHARS = 16000; // Supports 5+ minute spoken instructions
 const PER_ATTEMPT_TIMEOUT_MS = 16000;
 const TOTAL_GEMINI_BUDGET_MS = 26000; // Matches vercel.json maxDuration: 30 with safe 4s buffer
@@ -145,7 +145,7 @@ async function callGeminiOnce(endpoint, payload, apiKey, timeoutMs) {
 }
 
 async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, payload, deadlineAt) {
-  const candidateModels = [...new Set([primaryModel, fallbackModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))];
+  const candidateModels = [...new Set([primaryModel, fallbackModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))];
   const healthyModels = candidateModels.filter(m => !circuitIsOpen(m));
   // If all models have tripped circuits, probe them anyway (half-open recovery) instead of skipping all!
   const modelsToRun = healthyModels.length ? healthyModels : candidateModels;
@@ -740,15 +740,14 @@ async function tryFastCrmPath(message, ctx) {
 
 function formatUpstreamError(e) {
   const code = e && e.status ? e.status : 502;
-  const detail = e && e.message ? e.message : 'Unknown provider error';
-  if (code === 401 || code === 403) return { status: 502, error: `Authentication error (${code}): ${detail}.` };
-  if (code === 404) return { status: 404, error: `Model or endpoint not found (404): ${detail}. Verify GEMINI_MODEL=gemini-3.8-flash in Vercel.` };
-  if (code === 429) return { status: 429, error: `Rate limit reached (429): ${detail}. Please wait a moment, Sir.` };
-  if (code === 504) return { status: 504, error: `Gateway timeout (504): ${detail}` };
+  if (code === 401 || code === 403) return { status: 502, error: 'AI authentication failed. Please check the server GEMINI_API_KEY configuration.' };
+  if (code === 404) return { status: 404, error: 'Configured AI model is unavailable (404). Please verify GEMINI_MODEL in Vercel.' };
+  if (code === 429) return { status: 429, error: 'AI rate limit reached. Please wait a moment and try again, Sir.' };
+  if (code === 504) return { status: 504, error: 'JARVIS took too long to respond. Please try again, Sir.' };
   if (code === 500 || code === 502 || code === 503) {
-    return { status: 503, error: `AI provider is temporarily busy (${code}) after retries and fallback. Direct commands like "check the entire CRM", "show all clients", "create task ...", and "today's report" still work right now, Sir.` };
+    return { status: 503, error: 'AI service is temporarily busy. Please try again in a moment, Sir.' };
   }
-  return { status: 502, error: `JARVIS error (${code}): ${detail}` };
+  return { status: 502, error: 'JARVIS could not reach the AI service. Please try again, Sir.' };
 }
 
 function stripMarkdownForSpeech(text) {
@@ -852,6 +851,7 @@ async function handle(req, res) {
       generationConfig: {
         temperature: 0.2,
         maxOutputTokens: 1024,
+        thinkingConfig: { thinkingLevel: 'LOW' },
       },
     }, deadlineAt);
     modelUsed = out.modelUsed;
