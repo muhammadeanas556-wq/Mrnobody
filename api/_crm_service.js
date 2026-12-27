@@ -200,7 +200,7 @@ async function resolveClient(token, clientId, clientName) {
   if (partial.length > 1) {
     return { client: null, ambiguous: true, matches: partial.map(c => ({ id: c.id, name: c.name, company: c.company || '', platforms: c.platforms })) };
   }
-  const words = q.split(/\s+/).filter(w => w.length >= 2 && !['the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'account'].includes(w));
+  const words = q.split(/\s+/).filter(w => w.length >= 2 && !['the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'account', 'aur', 'dono', 'ke', 'ka', 'ki', 'hain', 'hai', 'thay', 'tha', 'month', 'followers'].includes(w));
   if (words.length) {
     const scored = all.map(c => {
       const hay = (c.name + ' ' + (c.company || '')).toLowerCase();
@@ -1112,6 +1112,97 @@ async function createDailyActivity(ctx, args) {
   };
 }
 
+async function getClientsFollowerComparison(ctx, args) {
+  const names = Array.isArray(args.client_names) ? args.client_names.map(s => String(s || '').trim()).filter(Boolean) : [];
+  const ids = Array.isArray(args.client_ids) ? args.client_ids.map(s => String(s || '').trim()).filter(Boolean) : [];
+  const resolvedClients = [];
+  const ambiguousMatches = [];
+  const notFound = [];
+
+  for (const id of ids) {
+    const r = await resolveClient(ctx.token, id, null);
+    if (r.client) resolvedClients.push(r.client);
+    else notFound.push(id);
+  }
+  for (const nm of names) {
+    const r = await resolveClient(ctx.token, null, nm);
+    if (r.ambiguous) ambiguousMatches.push({ query: nm, matches: r.matches });
+    else if (r.client) {
+      if (!resolvedClients.some(c => c.id === r.client.id)) resolvedClients.push(r.client);
+    } else notFound.push(nm);
+  }
+  if (!resolvedClients.length && ctx.activeClientId) {
+    const r = await resolveClient(ctx.token, ctx.activeClientId, null);
+    if (r.client) resolvedClients.push(r.client);
+  }
+  if (ambiguousMatches.length) {
+    return { ambiguous: true, matches: ambiguousMatches, message: 'One or more client names matched multiple CRM clients. Ask the user to clarify.' };
+  }
+  if (!resolvedClients.length) {
+    return { found: false, not_found: notFound, message: 'No matching clients found in the CRM.' };
+  }
+
+  const today = pktToday();
+  const curYM = today.slice(0, 7);
+  const prevYM = prevMonthYM(curYM);
+  const [curFrom, curTo] = monthRange(curYM);
+  const [prevFrom, prevTo] = monthRange(prevYM);
+
+  const results = await Promise.all(resolvedClients.map(async c => {
+    const r = await userRest(
+      'GET',
+      `/performance_metrics?client_id=eq.${enc(c.id)}&or=(followers_total.not.is.null,new_followers.not.is.null)&select=platform,period_from,period_to,followers_total,new_followers&order=period_to.desc&limit=80`,
+      ctx.token
+    );
+    const rows = (r.ok && Array.isArray(r.data)) ? r.data : [];
+
+    const sumMonth = (from, to) => {
+      const mRows = rows.filter(x => x.period_to >= from && x.period_to <= to);
+      const endByPlat = {};
+      let newFolSum = 0;
+      let hasNewFol = false;
+      for (const row of mRows) {
+        if (row.followers_total !== null && row.followers_total !== undefined && !(row.platform in endByPlat)) {
+          endByPlat[row.platform] = { followers_total: Number(row.followers_total), as_of: row.period_to };
+        }
+        if (row.new_followers !== null && row.new_followers !== undefined) {
+          newFolSum += Number(row.new_followers);
+          hasNewFol = true;
+        }
+      }
+      const endVals = Object.values(endByPlat);
+      return {
+        has_end_snapshot: endVals.length > 0,
+        end_total_followers: endVals.length ? endVals.reduce((s, x) => s + x.followers_total, 0) : null,
+        by_platform: endByPlat,
+        ...(hasNewFol ? { net_followers_gained: newFolSum } : {}),
+      };
+    };
+
+    const latestByPlat = {};
+    for (const row of rows) {
+      if (row.followers_total !== null && row.followers_total !== undefined && !(row.platform in latestByPlat)) {
+        latestByPlat[row.platform] = { followers_total: Number(row.followers_total), as_of: row.period_to };
+      }
+    }
+    const latestVals = Object.values(latestByPlat);
+    return {
+      client: { id: c.id, name: c.name, platforms: c.platforms },
+      current_total_followers: latestVals.length ? latestVals.reduce((s, x) => s + x.followers_total, 0) : null,
+      current_by_platform: latestByPlat,
+      previous_month: { month: prevYM, ...sumMonth(prevFrom, prevTo) },
+      current_month: { month: curYM, ...sumMonth(curFrom, curTo) },
+    };
+  }));
+
+  return {
+    previous_month_label: prevYM,
+    current_month_label: curYM,
+    clients: results,
+    ...(notFound.length ? { not_found: notFound } : {}),
+  };
+}
+
 module.exports = {
   fail,
   summarizeActivities,
@@ -1139,5 +1230,6 @@ module.exports = {
   getRecentActivityLogs,
   getSocialFollowerCount,
   getSocialAccountStats,
+  getClientsFollowerComparison,
   createDailyActivity,
 };

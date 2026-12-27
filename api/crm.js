@@ -27,6 +27,7 @@ const ACTIONS = {
   get_recent_activity_logs: (ctx, args) => crm.getRecentActivityLogs(ctx, args),
   get_social_follower_count: (ctx, args) => crm.getSocialFollowerCount(ctx, args),
   get_social_account_stats: (ctx, args) => crm.getSocialAccountStats(ctx, args),
+  get_clients_follower_comparison: (ctx, args) => crm.getClientsFollowerComparison(ctx, args),
 };
 
 module.exports = async (req, res) => {

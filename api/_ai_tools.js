@@ -11,6 +11,7 @@ const TOOL_HANDLERS = {
   get_client_profile: (args, ctx) => crm.getClientProfile(ctx, args),
   get_social_follower_count: (args, ctx) => crm.getSocialFollowerCount(ctx, args),
   get_social_account_stats: (args, ctx) => crm.getSocialAccountStats(ctx, args),
+  get_clients_follower_comparison: (args, ctx) => crm.getClientsFollowerComparison(ctx, args),
   create_daily_activity: (args, ctx) => crm.createDailyActivity(ctx, args),
   get_daily_activities: (args, ctx) => crm.getDailyReport(ctx, args),
   get_daily_report: (args, ctx) => crm.getDailyReport(ctx, args),
@@ -329,6 +330,17 @@ const TOOL_DECLARATIONS = [
       properties: {
         client_id: { type: 'STRING' },
         client_name: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'get_clients_follower_comparison',
+    description: 'Retrieve current total followers, previous calendar month end total followers, current calendar month end total followers, and net followers gained for one or multiple clients in a single fast CRM call.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_names: { type: 'ARRAY', items: { type: 'STRING' }, description: 'List of client names to compare/retrieve.' },
+        client_ids: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional list of client IDs.' },
       },
     },
   },

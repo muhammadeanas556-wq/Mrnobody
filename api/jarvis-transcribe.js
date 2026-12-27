@@ -106,19 +106,18 @@ async function handle(req, res) {
   }
 
   const promptText = [
-    'Transcribe the complete audio recording accurately for a Social Media CRM assistant named JARVIS.',
+    'Transcribe the audio recording VERBATIM for a Social Media CRM assistant named JARVIS.',
     'The speaker may speak English, spoken Urdu, Roman Urdu, or a natural code-switched mix of English and Urdu.',
-    'CRITICAL TRANSCRIPTION RULES:',
-    '1. Transcribe EVERY SINGLE SENTENCE from start to finish in exact order. Do NOT summarize, do NOT skip middle or final sentences, and do NOT drop final words.',
+    'STRICT VERBATIM RULES:',
+    '1. Transcribe ONLY what was actually spoken in the audio, word for word, from start to finish. NEVER rewrite, expand, paraphrase, duplicate, or invent words.',
     '2. Write English speech in standard English.',
-    '3. Write ALL spoken Urdu speech in clean, natural ROMAN URDU using English alphabet letters (for example: "Mentors Global Institution ke followers check karo aur aaj ki report update kar do.", "Maine aaj ek post publish ki hai, isko daily activity mein add kar do."). NEVER translate Urdu words into unrelated English homophones, and NEVER write Urdu/Arabic script in the "transcript" field.',
-    '4. For mixed English and Urdu speech, preserve English words in English and Urdu words in Roman Urdu naturally.',
-    '5. Preserve exact client names, numbers (e.g., 68, 100, 25000), dates, platform names (Instagram, Facebook, TikTok, YouTube, LinkedIn, X), and CRM terms (Reel, Post, Story, Daily Activity, Followers, Views, Reach).',
-    '6. Do NOT silently guess unclear words. If a word is genuinely unintelligible, write [unclear].',
-    activeClientName ? `Currently selected CRM client: "${activeClientName}".` : '',
-    knownClients.length ? `Known CRM client names for spelling reference: ${knownClients.join(', ')}.` : '',
-    prevContext ? `Previous audio segment ended with: "${prevContext}" (continue smoothly without repeating words already in the previous segment).` : '',
-    'Return STRICT JSON ONLY with keys: {"language":"english|urdu|mixed","transcript":"full English / Roman Urdu transcript","urdu_script":"optional original Urdu script if Urdu was spoken, else empty string"}.',
+    '3. Write ALL spoken Urdu speech in clean, natural ROMAN URDU using English alphabet letters (e.g., "Mentors Global Institution aur Dr. Sajjad Haider dono ke total followers check karo. Pichlay month kitne thay aur is month kitne hain?"). NEVER convert Urdu words into unrelated English homophones, and NEVER write Urdu/Arabic script in "transcript".',
+    '4. Preserve exact client names, numbers, dates, platform names, and CRM terms (followers, total followers, gained, posts, reels). Do NOT treat Urdu words like "dono", "aur", "kitne", "pichlay" as names.',
+    '5. If a word or phrase is genuinely unintelligible, write [unclear] instead of guessing, and set confidence to "low".',
+    activeClientName ? `Active CRM client context: "${activeClientName}".` : '',
+    knownClients.length ? `Known CRM client names (use ONLY if actually spoken in audio): ${knownClients.join(', ')}.` : '',
+    prevContext ? `Previous audio segment ended with: "${prevContext}" (continue smoothly without repeating words from the previous segment).` : '',
+    'Return STRICT JSON ONLY: {"language":"english|urdu|mixed","confidence":"high|medium|low","transcript":"verbatim English / Roman Urdu transcript","urdu_script":"optional Urdu script or empty string"}.',
   ].filter(Boolean).join('\n');
 
   const payload = {
@@ -175,11 +174,14 @@ async function handle(req, res) {
 
   const transcript = String((parsed && parsed.transcript) || rawText || '').trim();
   const language = String((parsed && parsed.language) || 'mixed').toLowerCase();
+  const confidence = String((parsed && parsed.confidence) || 'high').toLowerCase();
   const urduScript = String((parsed && parsed.urdu_script) || '').trim();
 
   send(res, 200, {
     transcript,
+    raw_transcript: transcript,
     language,
+    confidence: ['high', 'medium', 'low'].includes(confidence) ? confidence : 'medium',
     urduScript,
     durationMs: Date.now() - t0,
   });
