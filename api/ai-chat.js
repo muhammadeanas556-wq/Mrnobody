@@ -7,7 +7,7 @@ const {
   aiEnv, send, readBody, verifyAdmin, checkRateLimit, clientIp, pktToday, safeError,
 } = require('./_supa');
 const { executeTool } = require('./_ai_tools');
-const { fuzzyScoreTextAgainstClient } = require('./_crm_service');
+const { fuzzyScoreTextAgainstClient, findClientsInSentence } = require('./_crm_service');
 const { runJarvisStep, saveJobCheckpoint, stripMarkdownForSpeech } = require('./_jarvis_runner');
 
 const MAX_HISTORY_TURNS = 6;
@@ -200,7 +200,11 @@ async function findClientInSentence(message, ctx, history) {
     return { client: null, ambiguous: false, matches: [] };
   }
   if (scored.length === 1 || scored[0].score >= scored[1].score + 5) {
-    return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+    const top = scored[0];
+    if (top.confidence === 'low') {
+      return { client: null, ambiguous: false, lowConfidence: true, suggestion: top.c, matches: [top.c] };
+    }
+    return { client: top.c, ambiguous: false, confidence: top.confidence, matches: [top.c] };
   }
   const close = scored.filter(x => scored[0].score - x.score < 5).map(x => x.c);
   return { client: null, ambiguous: true, matches: close };
@@ -394,11 +398,45 @@ function formatCombinedFollowerReportReply(rep) {
 function formatCurrentFollowersReply(fol) {
   const name = fol.client.name;
   const entries = Object.entries(fol.followers_by_platform || {});
-  if (!entries.length) {
+  const deltaEntries = Object.entries(fol.new_followers_by_platform || {});
+  const diag = fol.diagnostics || {};
+
+  // Case A: Neither followers_total snapshots NOR new_followers deltas exist anywhere in performance_metrics
+  if (!entries.length && !deltaEntries.length) {
     const plats = (fol.client.platforms || []).map(capPlat).join(', ') || 'none';
-    return `Sir, ${name} currently has no follower count recorded in the internal CRM database (connected platforms: ${plats}). No records are guessed or invented.`;
+    const range = diag.earliest_metric_date ? `${diag.earliest_metric_date} to ${diag.latest_metric_date}` : 'no metric dates';
+    return [
+      `Sir, no follower total or new-follower change records were found for ${name} (client_id: ${fol.client.id}) in the internal CRM database (connected platforms: ${plats}).`,
+      `Checked tables: ${(diag.tables_checked || ['public.performance_metrics', 'public.daily_activities', 'public.social_accounts']).join(', ')} — ${diag.metrics_row_count || 0} performance_metrics rows (${range}), ${diag.daily_activities_count || 0} daily_activities rows (${diag.reel_count || 0} reels).`,
+      'No records are guessed or invented.',
+    ].join('\n');
   }
+
+  // Case B: Only new_followers delta records exist (followers_total was left blank when saving reports)
+  if (!entries.length && deltaEntries.length) {
+    const lines = deltaEntries.map(([p, v]) =>
+      `- ${capPlat(p)}: Net ${formatSigned(v.net_change)} (Gained: ${v.total_gained.toLocaleString('en-US')}, Lost: ${v.total_lost.toLocaleString('en-US')}) across ${v.records_count} record${v.records_count === 1 ? '' : 's'} (${v.from} to ${v.to})`
+    );
+    const totalNet = deltaEntries.reduce((s, [, v]) => s + v.net_change, 0);
+    const missingNote = (fol.missing_platforms && fol.missing_platforms.length)
+      ? `\nNo follower records for: ${fol.missing_platforms.map(capPlat).join(', ')}.`
+      : '';
+    return [
+      `Sir, ${name} does not have a "Current total followers" (followers_total) snapshot filled in yet, but DOES have recorded follower change (new_followers) data totaling ${formatSigned(totalNet)} net:`,
+      '',
+      ...lines,
+      missingNote,
+      '',
+      `Checked ${diag.metrics_row_count || 0} performance_metrics rows (client_id: ${fol.client.id}). Data source: Internal CRM database (Asia/Karachi).`,
+    ].filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');
+  }
+
+  // Case C: followers_total snapshots exist (and possibly additional new_followers-only platforms)
   const lines = entries.map(([p, v]) => `- ${capPlat(p)}: ${v.followers_total.toLocaleString('en-US')} (as of ${v.last_updated})`);
+  const deltaOnlyLines = (fol.delta_only_platforms || []).map(p => {
+    const v = fol.new_followers_by_platform[p];
+    return `- ${capPlat(p)}: Total snapshot not entered; recorded net change ${formatSigned(v.net_change)} (${v.records_count} record${v.records_count === 1 ? '' : 's'}, ${v.from} to ${v.to})`;
+  });
   const latestNote = fol.latest_record_date ? ` Latest available record date: ${fol.latest_record_date}.` : '';
   const headline = entries.length > 1
     ? `Sir, ${name} has ${fol.total_followers.toLocaleString('en-US')} total recorded followers across ${entries.length} platforms (no duplicate counting).${latestNote}`
@@ -411,6 +449,7 @@ function formatCurrentFollowersReply(fol) {
     '',
     'Platform-wise counts:',
     ...lines,
+    ...deltaOnlyLines,
     missingNote,
     '',
     'Data source: Internal CRM database (Asia/Karachi).',
@@ -728,6 +767,77 @@ async function tryFastCrmPath(message, ctx, history) {
     }
   }
 
+  // 2a-00) Direct multi-client comparison by canonical CRM names / IDs
+  // Matches: "Compare Mentors Global Institution and Dr. Sajjad Haider."
+  //          "Compare Metrol Global Institution and Dr Sajad Hyder followers"
+  const isCompareIntent = /\b(compare|comparison|versus|vs|aur\s+.*\bdono)\b/i.test(q)
+    && !/\b(add|save|update|record|set|create|delete)\b/i.test(q);
+  if (isCompareIntent) {
+    const allRes = await executeTool('get_clients', {}, ctx);
+    const allClients = (allRes && allRes.clients) || [];
+    const matchedList = findClientsInSentence(message, allClients);
+    if (matchedList.length >= 2) {
+      const topClients = matchedList.map(m => m.client);
+      const hasYear = /\b(20\d{2}|last\s+year|previous\s+year|this\s+year)\b/i.test(q);
+      if (hasYear) {
+        const range = resolveFollowerDateRange(q);
+        const reports = await Promise.all(topClients.map(c =>
+          executeTool('get_follower_report', { client_id: c.id, ...(range.year ? { year: range.year } : { period: range.period }) }, ctx)
+        ));
+        const lines = reports.map(rep => {
+          const ov = rep.overall || {};
+          if (ov.net_change === null || ov.net_change === undefined) {
+            return `- ${rep.client.name}: Insufficient data to calculate change.`;
+          }
+          const se = (ov.start_total !== null && ov.end_total !== null)
+            ? ` (${ov.start_total.toLocaleString('en-US')} → ${ov.end_total.toLocaleString('en-US')})`
+            : '';
+          return `- ${rep.client.name}: Net ${formatSigned(ov.net_change)} (Gained: ${(ov.total_gained || 0).toLocaleString('en-US')}, Lost: ${(ov.total_lost || 0).toLocaleString('en-US')})${se}`;
+        });
+        const names = topClients.map(c => c.name).join(' vs ');
+        return {
+          reply: [
+            `Sir, here is the follower growth comparison (${names}) for ${reports[0].from} to ${reports[0].to}:`,
+            '',
+            ...lines,
+            '',
+            `Data source: Internal CRM database (Asia/Karachi, ${reports[0].from} to ${reports[0].to}).`,
+          ].join('\n'),
+          toolCalls: topClients.map(() => ({ name: 'get_follower_report', ok: true })),
+          matchedClients: topClients.map(c => ({ id: c.id, name: c.name })),
+        };
+      }
+      const fols = await Promise.all(topClients.map(c =>
+        executeTool('get_social_follower_count', { client_id: c.id }, ctx)
+      ));
+      const lines = fols.map(f => {
+        const snapEntries = Object.entries(f.followers_by_platform || {});
+        const deltaEntries = Object.entries(f.new_followers_by_platform || {});
+        if (snapEntries.length) {
+          const pList = snapEntries.map(([p, v]) => `${capPlat(p)}: ${v.followers_total.toLocaleString('en-US')} (${v.last_updated})`).join(', ');
+          return `- ${f.client.name}: ${f.total_followers.toLocaleString('en-US')} total recorded followers — ${pList}`;
+        }
+        if (deltaEntries.length) {
+          const net = deltaEntries.reduce((s, [, v]) => s + v.net_change, 0);
+          return `- ${f.client.name}: Total snapshot not entered; recorded net change ${formatSigned(net)} across ${deltaEntries.length} platform${deltaEntries.length === 1 ? '' : 's'}.`;
+        }
+        return `- ${f.client.name}: No follower records found in performance_metrics.`;
+      });
+      const names = topClients.map(c => c.name).join(' vs ');
+      return {
+        reply: [
+          `Sir, here is the current follower comparison (${names}):`,
+          '',
+          ...lines,
+          '',
+          'Data source: Internal CRM database (Asia/Karachi).',
+        ].join('\n'),
+        toolCalls: topClients.map(() => ({ name: 'get_social_follower_count', ok: true })),
+        matchedClients: topClients.map(c => ({ id: c.id, name: c.name })),
+      };
+    }
+  }
+
   // 2a-0) Combined multi-client follower growth query (zero Gemini, zero background job!)
   // Matches: "Show me the combined follower growth of both clients during 2026."
   const isCombinedFollowerQuery = /\b(followers?|subscribers?)\b/i.test(q)
@@ -807,6 +917,12 @@ async function tryFastCrmPath(message, ctx, history) {
     && !/\b(add|save|update|record|set|previously\s+\d|now\s+(they\s+)?have\s+\d)\b/i.test(q);
   if (isHistoricalFollowerQuery) {
     const matched = await findClientInSentence(message, ctx, history);
+    if (matched.lowConfidence && matched.suggestion) {
+      return {
+        reply: `Did you mean ${matched.suggestion.name}, Sir?`,
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
     if (matched.ambiguous) {
       return {
         reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
@@ -850,6 +966,12 @@ async function tryFastCrmPath(message, ctx, history) {
     && !/\b(add|save|update|record|set|previously|now\s+(they\s+)?have)\b/i.test(q);
   if (isFollowerQuery) {
     const matched = await findClientInSentence(message, ctx, history);
+    if (matched.lowConfidence && matched.suggestion) {
+      return {
+        reply: `Did you mean ${matched.suggestion.name}, Sir?`,
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
     if (matched.ambiguous) {
       return {
         reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which one did you mean?`,

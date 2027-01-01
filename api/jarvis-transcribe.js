@@ -2,7 +2,7 @@
 // Uses the existing server-side GEMINI_API_KEY (zero ElevenLabs, zero extra paid services).
 // Accepts single or ordered audio chunks (base64) and returns clean English / Roman Urdu text.
 const {
-  aiEnv, send, readBody, verifyAdmin, checkRateLimit, clientIp, safeError,
+  aiEnv, userRest, send, readBody, verifyAdmin, checkRateLimit, clientIp, safeError,
 } = require('./_supa');
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per chunk (fits safely under Vercel 4.5 MB body limit)
@@ -96,9 +96,18 @@ async function handle(req, res) {
   const mime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
   const prevContext = String(body.previousContext || '').trim().slice(-240);
   const activeClientName = String(body.activeClientName || '').trim().slice(0, 120);
-  const knownClients = Array.isArray(body.knownClients)
+  let knownClients = Array.isArray(body.knownClients)
     ? body.knownClients.map(c => String(c || '').trim()).filter(Boolean).slice(0, 50)
     : [];
+  // Always load live canonical client names from Supabase if not provided (never hardcoded!)
+  if (!knownClients.length) {
+    try {
+      const cr = await userRest('GET', '/clients?select=name&order=name.asc&limit=100', authRes.token);
+      if (cr.ok && Array.isArray(cr.data)) {
+        knownClients = cr.data.map(c => String(c.name || '').trim()).filter(Boolean);
+      }
+    } catch (e) { /* non-fatal */ }
+  }
 
   if (!b64) return send(res, 400, { error: 'Audio data is required.' });
   if (!/^audio\/(webm|mp4|mpeg|ogg|wav|x-m4a|mp3|aac)$/i.test(mime)) {
@@ -115,7 +124,7 @@ async function handle(req, res) {
     '4. Preserve exact client names, numbers, dates, platform names, and CRM terms (followers, total followers, gained, posts, reels). Do NOT treat Urdu words like "dono", "aur", "kitne", "pichlay" as names.',
     '5. If a word or phrase is genuinely unintelligible, write [unclear] instead of guessing, and set confidence to "low".',
     activeClientName ? `Active CRM client context: "${activeClientName}".` : '',
-    knownClients.length ? `Known CRM client names (use ONLY if actually spoken in audio): ${knownClients.join(', ')}.` : '',
+    knownClients.length ? `Canonical CRM client names (ONLY use when actually spoken in audio, preserving exact spelling even for Urdu/Roman Urdu pronunciation or minor accent variations): ${knownClients.join(' | ')}.` : '',
     prevContext ? `Previous audio segment ended with: "${prevContext}" (continue smoothly without repeating words from the previous segment).` : '',
     'Return STRICT JSON ONLY: {"language":"english|urdu|mixed","confidence":"high|medium|low","transcript":"verbatim English / Roman Urdu transcript","urdu_script":"optional Urdu script or empty string"}.',
   ].filter(Boolean).join('\n');

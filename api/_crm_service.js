@@ -230,6 +230,12 @@ const CLIENT_STOP_WORDS = new Set([
   'her', 'their', 'its', 'from', 'with', 'about', 'all', 'our', 'new', 'number', 'count',
   'counts', 'data', 'record', 'records', 'during', 'over', 'into', 'both', 'combined',
   'each', 'best', 'performed', 'performing', 'dates', 'date', 'which', 'were', 'was',
+  // Roman Urdu / Urdu common words so they are never treated as client names
+  'aur', 'dono', 'ke', 'ka', 'ki', 'ko', 'se', 'mein', 'men', 'par', 'pe', 'kitne', 'kitni',
+  'kitnay', 'hai', 'hain', 'tha', 'thay', 'thi', 'batao', 'dikhao', 'karo', 'kar', 'do',
+  'pichlay', 'pichle', 'aglay', 'is', 'iss', 'us', 'woh', 'wo', 'ye', 'yeh', 'aaj', 'kal',
+  'saal', 'mahina', 'mahine', 'maheena', 'hafte', 'hafta', 'sab', 'sara', 'sari', 'ek', 'aik',
+  'mera', 'mere', 'meri', 'hamara', 'hamare', 'unka', 'unke', 'unki', 'uska', 'uske', 'uski',
 ]);
 
 function normalizeTokens(text) {
@@ -266,24 +272,47 @@ function fuzzyScoreTextAgainstClient(text, client) {
   const cleanText = String(text || '').toLowerCase().replace(/['’]s\b/g, ' ').replace(/[^a-z0-9\s]/g, ' ').trim();
   const fullName = String(client.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (fullName && cleanText.includes(fullName)) {
-    return { score: 200 + fullName.length, hits: 99, totalTokens: 1 };
+    return { score: 200 + fullName.length, hits: 99, totalTokens: 1, confidence: 'high' };
   }
   const clientTokens = [...new Set(normalizeTokens(client.name + ' ' + (client.company || '')))];
   const queryTokens = normalizeTokens(cleanText);
-  if (!clientTokens.length || !queryTokens.length) return { score: 0, hits: 0, totalTokens: clientTokens.length };
+  if (!clientTokens.length || !queryTokens.length) {
+    return { score: 0, hits: 0, totalTokens: clientTokens.length, confidence: 'none' };
+  }
 
   let score = 0;
   let hits = 0;
+  let exactHits = 0;
   for (const ct of clientTokens) {
     if (ct.length < 3) continue;
     const s = tokenMatchScore(ct, queryTokens);
-    if (s > 0) { score += s; hits++; }
+    if (s > 0) {
+      score += s;
+      hits++;
+      if (s === 10) exactHits++;
+    }
   }
-  // Require at least 2 matching tokens for multi-word names OR 1 strong match (>=7) for distinctive single token
   const ratio = clientTokens.length ? hits / clientTokens.length : 0;
-  if (hits === 0) return { score: 0, hits: 0, totalTokens: clientTokens.length };
-  if (hits === 1 && score < 8 && clientTokens.length >= 3) return { score: 0, hits: 0, totalTokens: clientTokens.length };
-  return { score: score + Math.round(ratio * 10), hits, totalTokens: clientTokens.length };
+  if (hits === 0) return { score: 0, hits: 0, totalTokens: clientTokens.length, confidence: 'none' };
+  if (hits === 1 && score < 8 && clientTokens.length >= 3) {
+    return { score: 0, hits: 0, totalTokens: clientTokens.length, confidence: 'none' };
+  }
+  const totalScore = score + Math.round(ratio * 10);
+  const confidence = (exactHits >= 2 || (hits >= 2 && totalScore >= 24) || (hits === 1 && clientTokens.length === 1 && exactHits === 1))
+    ? 'high'
+    : (hits >= 2 || totalScore >= 16)
+      ? 'medium'
+      : 'low';
+  return { score: totalScore, hits, totalTokens: clientTokens.length, confidence };
+}
+
+function findClientsInSentence(text, clients) {
+  if (!Array.isArray(clients) || !clients.length) return [];
+  const scored = clients
+    .map(c => ({ client: c, ...fuzzyScoreTextAgainstClient(text, c) }))
+    .filter(x => x.score >= 12 && x.hits >= 1)
+    .sort((a, b) => b.score - a.score);
+  return scored;
 }
 
 async function resolveClient(token, clientId, clientName) {
@@ -1553,36 +1582,106 @@ async function getSocialFollowerCount(ctx, args) {
   if (res.ambiguous) return { ambiguous: true, matches: res.matches };
   if (!res.client) throw fail('Client not found in the CRM.');
   const c = res.client;
-  const [folR, accR] = await Promise.all([
-    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&followers_total=not.is.null&select=platform,period_to,followers_total,new_followers&order=period_to.desc&limit=1000`, ctx.token),
+  const metricsQuery = `/performance_metrics?client_id=eq.${enc(c.id)}&select=id,platform,kind,period_from,period_to,followers_total,new_followers,views,reach&order=period_to.desc&limit=2000`;
+  const [folR, accR, actsR] = await Promise.all([
+    userRest('GET', metricsQuery, ctx.token),
     userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=platform,handle,page_name,url,active`, ctx.token),
+    userRest('GET', `/daily_activities?client_id=eq.${enc(c.id)}&select=id,type,date,platform&limit=2000`, ctx.token),
   ]);
   if (!folR.ok) throw fail('Could not read follower metrics: ' + errMsg(folR));
+
+  const metricRows = Array.isArray(folR.data) ? folR.data : [];
   const accounts = accR.ok && Array.isArray(accR.data) ? accR.data : [];
   const activeAccounts = accounts.filter(a => a.active !== false);
+  const actRows = actsR.ok && Array.isArray(actsR.data) ? actsR.data : [];
+  const reelRows = actRows.filter(a => a.type === 'reel');
+
   const byPlatform = {};
-  for (const row of (Array.isArray(folR.data) ? folR.data : [])) {
-    if (!(row.platform in byPlatform)) {
-      byPlatform[row.platform] = {
-        followers_total: Number(row.followers_total),
-        last_updated: row.period_to,
-      };
+  const newFolByPlatform = {};
+  let snapshotRowCount = 0;
+  let deltaRowCount = 0;
+  let earliestMetricDate = null;
+  let latestMetricDate = null;
+
+  for (const row of metricRows) {
+    if (row.period_from && (!earliestMetricDate || row.period_from < earliestMetricDate)) earliestMetricDate = row.period_from;
+    if (row.period_to && (!latestMetricDate || row.period_to > latestMetricDate)) latestMetricDate = row.period_to;
+
+    const hasTotal = row.followers_total !== null && row.followers_total !== undefined && row.followers_total !== '';
+    const hasDelta = row.new_followers !== null && row.new_followers !== undefined && row.new_followers !== '';
+
+    if (hasTotal) {
+      snapshotRowCount++;
+      if (!(row.platform in byPlatform)) {
+        byPlatform[row.platform] = {
+          followers_total: Number(row.followers_total),
+          last_updated: row.period_to,
+          record_id: row.id,
+          kind: row.kind,
+        };
+      }
+    }
+    if (hasDelta) {
+      deltaRowCount++;
+      const d = Number(row.new_followers);
+      if (Number.isFinite(d)) {
+        if (!newFolByPlatform[row.platform]) {
+          newFolByPlatform[row.platform] = {
+            net_change: 0,
+            total_gained: 0,
+            total_lost: 0,
+            records_count: 0,
+            from: row.period_from,
+            to: row.period_to,
+          };
+        }
+        const entry = newFolByPlatform[row.platform];
+        entry.net_change += d;
+        if (d > 0) entry.total_gained += d;
+        else if (d < 0) entry.total_lost += Math.abs(d);
+        entry.records_count++;
+        if (row.period_from && row.period_from < entry.from) entry.from = row.period_from;
+        if (row.period_to && row.period_to > entry.to) entry.to = row.period_to;
+      }
     }
   }
-  const allPlatforms = [...new Set([...(Array.isArray(c.platforms) ? c.platforms : []), ...activeAccounts.map(a => a.platform)])];
-  const missingPlatforms = allPlatforms.filter(p => !(p in byPlatform));
+
+  const allPlatforms = [...new Set([
+    ...(Array.isArray(c.platforms) ? c.platforms : []),
+    ...activeAccounts.map(a => a.platform),
+    ...Object.keys(byPlatform),
+    ...Object.keys(newFolByPlatform),
+  ])];
+  const missingPlatforms = allPlatforms.filter(p => !(p in byPlatform) && !(p in newFolByPlatform));
+  const deltaOnlyPlatforms = allPlatforms.filter(p => !(p in byPlatform) && (p in newFolByPlatform));
   const entries = Object.values(byPlatform);
   const total = entries.reduce((s, x) => s + x.followers_total, 0);
   const dates = entries.map(x => x.last_updated).filter(Boolean).sort();
+
   return {
     data_source: 'Internal CRM database',
     client: { id: c.id, name: c.name, platforms: c.platforms },
     social_accounts: activeAccounts,
     followers_by_platform: byPlatform,
+    new_followers_by_platform: newFolByPlatform,
+    delta_only_platforms: deltaOnlyPlatforms,
     missing_platforms: missingPlatforms,
     total_followers: entries.length ? total : null,
-    latest_record_date: dates.length ? dates[dates.length - 1] : null,
+    latest_record_date: dates.length ? dates[dates.length - 1] : latestMetricDate,
     has_recorded_followers: entries.length > 0,
+    has_follower_deltas: deltaRowCount > 0,
+    diagnostics: {
+      client_id: c.id,
+      tables_checked: ['public.performance_metrics', 'public.daily_activities', 'public.social_accounts'],
+      metrics_row_count: metricRows.length,
+      snapshot_row_count: snapshotRowCount,
+      delta_row_count: deltaRowCount,
+      daily_activities_count: actRows.length,
+      reel_count: reelRows.length,
+      earliest_metric_date: earliestMetricDate,
+      latest_metric_date: latestMetricDate,
+      query_used: metricsQuery,
+    },
   };
 }
 
@@ -2511,6 +2610,7 @@ async function updateClientPlatformsAndFollowers(ctx, args) {
 module.exports = {
   fail,
   fuzzyScoreTextAgainstClient,
+  findClientsInSentence,
   summarizeActivities,
   summarizeMetrics,
   resolvePeriod,
