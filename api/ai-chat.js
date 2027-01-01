@@ -700,16 +700,19 @@ async function tryMultiTaskCrmPlan(message, ctx) {
 // =====================================================================
 async function tryFastCrmPath(message, ctx, history) {
   const q = message.toLowerCase().trim().replace(/[?.!,]+$/g, '');
-  // Only handle trivial single-intent commands on the fast path;
-  // multi-sentence or multi-instruction requests always go to Gemini's multi-step planner.
+  // Count effective sentences ignoring honorific abbreviations like "Dr." / "Mr."
   const sentenceCount = message.split(/[.!?\n]+/).map(s => s.trim()).filter(Boolean).length;
-  // Treat abbreviations like "Dr." / "Mr." / "Mrs." / "Ms." as part of the same sentence
   const effectiveSentenceCount = message
     .replace(/\b(dr|mr|mrs|ms|prof|st|inc|ltd|pvt|llc)\./gi, '$1')
     .split(/[.!?\n]+/)
     .map(s => s.trim())
     .filter(Boolean).length;
-  if (effectiveSentenceCount > 1 && sentenceCount > 1) return null;
+
+  // Read-only follower/reel/comparison checks MUST NEVER be blocked by sentence count
+  // (e.g. Roman Urdu 2-sentence voice commands like "Check karo X aur Y ...? Dono ke alag alag batao ...?")
+  const isReadOnlyAnalyticsQuery = /\b(followers?|subscribers?|reels?)\b/i.test(q)
+    && !/\b(add|save|record|log|create|publish|published|posted|update|set|delete|remove|kar\s*do|daal\s*do|shamil)\b/i.test(q);
+  if (!isReadOnlyAnalyticsQuery && effectiveSentenceCount > 1 && sentenceCount > 1) return null;
 
   // 0) Instant greetings / presence check (<5ms, zero Gemini call)
   if (/^(hello|hi|hey|salam|assalam\s*o?\s*alaikum|jarvis|hello jarvis|hi jarvis|hey jarvis|are you there|are you listening|you there|can you hear me)$/i.test(q)) {
@@ -767,46 +770,82 @@ async function tryFastCrmPath(message, ctx, history) {
     }
   }
 
-  // 2a-00) Direct multi-client comparison by canonical CRM names / IDs
-  // Matches: "Compare Mentors Global Institution and Dr. Sajjad Haider."
-  //          "Compare Metrol Global Institution and Dr Sajad Hyder followers"
-  const isCompareIntent = /\b(compare|comparison|versus|vs|aur\s+.*\bdono)\b/i.test(q)
-    && !/\b(add|save|update|record|set|create|delete)\b/i.test(q);
-  if (isCompareIntent) {
+  // 2a-00) Direct multi-client follower lookup & comparison (English + Roman Urdu, single or multi-sentence!)
+  // Matches:
+  //   "Compare Mentors Global Institution and Dr. Sajjad Haider."
+  //   "Check karo Dr. Sajjad Haider aur Mentors Global Institution ke is pichlay sare time mein kitne followers aaye hain? Dono ke alag alag batao kitne followers hain total abhi tak?"
+  const hasMultiClientFollowerCue = /\b(compare|comparison|versus|vs|dono|alag\s+alag|both|each|separately)\b/i.test(q)
+    || (/\b(aur|and)\b/i.test(q) && /\b(followers?|subscribers?)\b/i.test(q));
+  const isMultiClientReadQuery = hasMultiClientFollowerCue
+    && !/\b(add|save|update|record|set|create|delete|remove|kar\s*do|daal\s*do|shamil)\b/i.test(q);
+  if (isMultiClientReadQuery) {
     const allRes = await executeTool('get_clients', {}, ctx);
     const allClients = (allRes && allRes.clients) || [];
     const matchedList = findClientsInSentence(message, allClients);
     if (matchedList.length >= 2) {
       const topClients = matchedList.map(m => m.client);
-      const hasYear = /\b(20\d{2}|last\s+year|previous\s+year|this\s+year)\b/i.test(q);
-      if (hasYear) {
-        const range = resolveFollowerDateRange(q);
-        const reports = await Promise.all(topClients.map(c =>
-          executeTool('get_follower_report', { client_id: c.id, ...(range.year ? { year: range.year } : { period: range.period }) }, ctx)
-        ));
-        const lines = reports.map(rep => {
+      const wantAllTime = /\b(sare\s+time|saare\s+time|all[\s-]*time|abhi\s+tak|so\s+far|ever|overall|pichlay\s+sare|pichle\s+sare)\b/i.test(q);
+      const wantPeriod = /\b(20\d{2}|last\s+year|previous\s+year|this\s+year|last\s+month|this\s+month|pichlay|pichle)\b/i.test(q);
+      const wantTotalsToo = /\b(total|abhi\s+tak|current|currently|now|alag\s+alag)\b/i.test(q);
+
+      if (wantAllTime || wantPeriod) {
+        const range = wantAllTime ? { period: 'all_time' } : resolveFollowerDateRange(q);
+        const [reports, fols] = await Promise.all([
+          Promise.all(topClients.map(c =>
+            executeTool('get_follower_report', {
+              client_id: c.id,
+              ...(range.year ? { year: range.year } : { period: range.period }),
+            }, ctx)
+          )),
+          wantTotalsToo
+            ? Promise.all(topClients.map(c => executeTool('get_social_follower_count', { client_id: c.id }, ctx)))
+            : Promise.resolve(null),
+        ]);
+
+        const blocks = reports.map((rep, idx) => {
           const ov = rep.overall || {};
-          if (ov.net_change === null || ov.net_change === undefined) {
-            return `- ${rep.client.name}: Insufficient data to calculate change.`;
+          const f = fols ? fols[idx] : null;
+          const lines = [`**${rep.client.name}**`];
+          if (f) {
+            const snapEntries = Object.entries(f.followers_by_platform || {});
+            const deltaEntries = Object.entries(f.new_followers_by_platform || {});
+            if (snapEntries.length) {
+              const pList = snapEntries.map(([p, v]) => `${capPlat(p)}: ${v.followers_total.toLocaleString('en-US')} (as of ${v.last_updated})`).join(', ');
+              lines.push(`- Current total recorded followers: ${f.total_followers.toLocaleString('en-US')} — ${pList}`);
+            } else if (deltaEntries.length) {
+              const net = deltaEntries.reduce((s, [, v]) => s + v.net_change, 0);
+              lines.push(`- Current total snapshot not entered; recorded net change: ${formatSigned(net)} across ${deltaEntries.length} platform${deltaEntries.length === 1 ? '' : 's'}.`);
+            } else {
+              lines.push('- Current total followers: No follower records found in performance_metrics.');
+            }
+            if (f.missing_platforms && f.missing_platforms.length) {
+              lines.push(`- Missing follower records for: ${f.missing_platforms.map(capPlat).join(', ')}.`);
+            }
           }
-          const se = (ov.start_total !== null && ov.end_total !== null)
-            ? ` (${ov.start_total.toLocaleString('en-US')} → ${ov.end_total.toLocaleString('en-US')})`
-            : '';
-          return `- ${rep.client.name}: Net ${formatSigned(ov.net_change)} (Gained: ${(ov.total_gained || 0).toLocaleString('en-US')}, Lost: ${(ov.total_lost || 0).toLocaleString('en-US')})${se}`;
+          if (ov.net_change !== null && ov.net_change !== undefined) {
+            const se = (ov.start_total !== null && ov.end_total !== null)
+              ? ` (${ov.start_total.toLocaleString('en-US')} → ${ov.end_total.toLocaleString('en-US')})`
+              : '';
+            lines.push(`- Period change (${rep.from} to ${rep.to}): Net ${formatSigned(ov.net_change)} (Gained: ${(ov.total_gained || 0).toLocaleString('en-US')}, Lost: ${(ov.total_lost || 0).toLocaleString('en-US')})${se}`);
+          } else {
+            lines.push(`- Period change (${rep.from} to ${rep.to}): Insufficient paired records to calculate change.`);
+          }
+          return lines.join('\n');
         });
-        const names = topClients.map(c => c.name).join(' vs ');
+
+        const names = topClients.map(c => c.name).join(' & ');
         return {
           reply: [
-            `Sir, here is the follower growth comparison (${names}) for ${reports[0].from} to ${reports[0].to}:`,
+            `Sir, here are the separate follower totals and recorded growth for ${names} (${reports[0].from} to ${reports[0].to}):`,
             '',
-            ...lines,
-            '',
+            ...blocks.map(b => b + '\n'),
             `Data source: Internal CRM database (Asia/Karachi, ${reports[0].from} to ${reports[0].to}).`,
-          ].join('\n'),
+          ].join('\n').replace(/\n{3,}/g, '\n\n'),
           toolCalls: topClients.map(() => ({ name: 'get_follower_report', ok: true })),
           matchedClients: topClients.map(c => ({ id: c.id, name: c.name })),
         };
       }
+
       const fols = await Promise.all(topClients.map(c =>
         executeTool('get_social_follower_count', { client_id: c.id }, ctx)
       ));
