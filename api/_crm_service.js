@@ -376,8 +376,10 @@ async function getFollowerHistory(ctx, args) {
   if (!res.client) throw fail('Client not found. Specify which client.');
   const c = res.client;
   const platFilter = args.platform ? `&platform=eq.${enc(pickPlatform(c, args.platform))}` : '';
-  const limit = Math.min(50, Math.max(1, Number(args.limit) || 15));
-  const r = await userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}${platFilter}&or=(followers_total.not.is.null,new_followers.not.is.null)&select=id,platform,period_from,period_to,followers_total,new_followers&order=period_to.desc&limit=${limit}`, ctx.token);
+  const dateFilter = (args.from && isValidDate(args.from) ? `&period_to=gte.${args.from}` : '')
+    + (args.to && isValidDate(args.to) ? `&period_from=lte.${args.to}` : '');
+  const limit = Math.min(1000, Math.max(1, Number(args.limit) || (dateFilter ? 1000 : 50)));
+  const r = await userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}${platFilter}${dateFilter}&or=(followers_total.not.is.null,new_followers.not.is.null)&select=id,platform,period_from,period_to,followers_total,new_followers&order=period_to.desc&limit=${limit}`, ctx.token);
   if (!r.ok) throw fail('Could not fetch follower history: ' + errMsg(r));
   const rows = Array.isArray(r.data) ? r.data : [];
   const latestSnapshot = rows.find(x => x.followers_total !== null && x.followers_total !== undefined) || null;
@@ -393,6 +395,159 @@ async function getFollowerHistory(ctx, args) {
       ...(x.followers_total != null ? { followers_total: Number(x.followers_total) } : {}),
       ...(x.new_followers != null ? { new_followers: Number(x.new_followers) } : {}),
     })),
+  };
+}
+
+async function getFollowerReport(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found. Specify which client.');
+  const c = res.client;
+
+  const today = pktToday();
+  let from = args.from || null;
+  let to = args.to || null;
+  let label = '';
+  if (from && to) {
+    if (!isValidDate(from) || !isValidDate(to)) throw fail('Invalid date range. Use YYYY-MM-DD format.');
+    if (to < from) throw fail('End date must be on or after start date.');
+    label = `${from} to ${to}`;
+  } else if (args.year && /^\d{4}$/.test(String(args.year))) {
+    const y = String(args.year);
+    from = `${y}-01-01`;
+    to = `${y}-12-31`;
+    label = `Year ${y} (${from} to ${to})`;
+  } else {
+    const p = resolvePeriod(args.period || 'year', args.date, args.month, args.from, args.to);
+    from = p.from;
+    to = p.to;
+    label = p.label;
+  }
+
+  const platFilter = args.platform ? `&platform=eq.${enc(pickPlatform(c, args.platform))}` : '';
+  const [metsR, accR] = await Promise.all([
+    userRest(
+      'GET',
+      `/performance_metrics?client_id=eq.${enc(c.id)}${platFilter}&period_to=gte.${from}&period_from=lte.${to}&or=(followers_total.not.is.null,new_followers.not.is.null)&select=id,platform,kind,period_from,period_to,followers_total,new_followers&order=period_to.asc&limit=2000`,
+      ctx.token
+    ),
+    userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=platform,handle,page_name,url,active`, ctx.token),
+  ]);
+  if (!metsR.ok) throw fail('Could not fetch follower records: ' + errMsg(metsR));
+
+  const rows = Array.isArray(metsR.data) ? metsR.data : [];
+  const accounts = accR.ok && Array.isArray(accR.data) ? accR.data.filter(a => a.active !== false) : [];
+  const connectedPlatforms = new Set([
+    ...(Array.isArray(c.platforms) ? c.platforms : []),
+    ...accounts.map(a => a.platform),
+    ...rows.map(r => r.platform),
+  ].filter(Boolean));
+  const targetPlatforms = args.platform ? [pickPlatform(c, args.platform)] : [...connectedPlatforms];
+
+  const byPlatform = {};
+  let overallStartTotal = 0;
+  let overallEndTotal = 0;
+  let overallChange = 0;
+  let platformsWithStartAndEnd = 0;
+  let platformsWithChange = 0;
+  const missingPlatforms = [];
+  const incompletePlatforms = [];
+
+  for (const plat of targetPlatforms) {
+    const pRows = rows
+      .filter(r => r.platform === plat)
+      .sort((a, b) => String(a.period_to).localeCompare(String(b.period_to)));
+    const snapshots = pRows
+      .filter(r => r.followers_total !== null && r.followers_total !== undefined && r.followers_total !== '')
+      .map(r => ({ date: r.period_to, total: Number(r.followers_total) }))
+      .filter(s => Number.isFinite(s.total));
+    const deltaRows = pRows
+      .filter(r => r.new_followers !== null && r.new_followers !== undefined && r.new_followers !== '')
+      .map(r => ({ from: r.period_from, to: r.period_to, delta: Number(r.new_followers) }))
+      .filter(d => Number.isFinite(d.delta));
+    const hasDeltaSum = deltaRows.length > 0;
+    const netNewFollowers = hasDeltaSum ? deltaRows.reduce((s, d) => s + d.delta, 0) : null;
+
+    if (!snapshots.length && !hasDeltaSum) {
+      missingPlatforms.push(plat);
+      byPlatform[plat] = {
+        platform: plat,
+        records_count: 0,
+        start_snapshot: null,
+        end_snapshot: null,
+        change: null,
+        change_source: null,
+        missing_records: true,
+      };
+      continue;
+    }
+
+    const startSnap = snapshots.length ? snapshots[0] : null;
+    const endSnap = snapshots.length ? snapshots[snapshots.length - 1] : null;
+    const hasDistinctSnapshots = Boolean(startSnap && endSnap && startSnap.date !== endSnap.date);
+    const snapshotChange = hasDistinctSnapshots ? (endSnap.total - startSnap.total) : null;
+
+    let change = null;
+    let changeSource = null;
+    if (snapshotChange !== null) {
+      change = snapshotChange;
+      changeSource = 'snapshots';
+      overallStartTotal += startSnap.total;
+      overallEndTotal += endSnap.total;
+      platformsWithStartAndEnd++;
+    } else if (hasDeltaSum) {
+      change = netNewFollowers;
+      changeSource = 'new_followers_sum';
+    }
+
+    if (change !== null) {
+      overallChange += change;
+      platformsWithChange++;
+    } else {
+      incompletePlatforms.push(plat);
+    }
+
+    byPlatform[plat] = {
+      platform: plat,
+      records_count: pRows.length,
+      snapshot_count: snapshots.length,
+      start_snapshot: startSnap,
+      end_snapshot: endSnap,
+      snapshot_change: snapshotChange,
+      net_new_followers: netNewFollowers,
+      change,
+      change_source: changeSource,
+      exact_start_missing: Boolean(startSnap && startSnap.date > from),
+      exact_end_missing: Boolean(endSnap && endSnap.date < to),
+      only_single_snapshot: Boolean(snapshots.length === 1 || (snapshots.length > 1 && !hasDistinctSnapshots)),
+      missing_records: false,
+    };
+  }
+
+  return {
+    data_source: 'Internal CRM database',
+    timezone: 'Asia/Karachi',
+    client: { id: c.id, name: c.name, platforms: c.platforms || [] },
+    period_label: label,
+    from,
+    to,
+    as_of_today: today,
+    record_count: rows.length,
+    social_accounts: accounts,
+    by_platform: byPlatform,
+    overall: {
+      platforms_checked: targetPlatforms.length,
+      platforms_with_change: platformsWithChange,
+      platforms_with_start_and_end: platformsWithStartAndEnd,
+      start_total: platformsWithStartAndEnd > 0 ? overallStartTotal : null,
+      end_total: platformsWithStartAndEnd > 0 ? overallEndTotal : null,
+      net_change: platformsWithChange > 0 ? overallChange : null,
+      is_complete: missingPlatforms.length === 0 && incompletePlatforms.length === 0 && platformsWithChange > 0,
+    },
+    missing_platforms: missingPlatforms,
+    incomplete_platforms: incompletePlatforms,
+    has_data: rows.length > 0,
+    has_missing_data: missingPlatforms.length > 0 || incompletePlatforms.length > 0,
   };
 }
 
@@ -709,27 +864,37 @@ async function buildDynamicReportData(token, { clientId, clientName, platform, f
     }
   }
 
-  // Beginning & ending follower counts within the period (when snapshots exist)
-  const folSnapshots = mets
-    .filter(m => m.followers_total !== null && m.followers_total !== undefined && m.followers_total !== '')
-    .map(m => ({ date: m.period_to, platform: m.platform, total: Number(m.followers_total) }))
-    .filter(x => Number.isFinite(x.total))
-    .sort((a, b) => a.date.localeCompare(b.date));
-  let followerSummary = null;
-  if (folSnapshots.length >= 2) {
-    const firstDate = folSnapshots[0].date;
-    const lastDate = folSnapshots[folSnapshots.length - 1].date;
-    if (firstDate !== lastDate) {
-      const beg = folSnapshots[0].total;
-      const end = folSnapshots[folSnapshots.length - 1].total;
-      followerSummary = {
-        beginning_followers: beg,
-        beginning_date: firstDate,
-        ending_followers: end,
-        ending_date: lastDate,
-        net_change: end - beg,
-      };
+  // Beginning & ending follower counts per platform within the period (never mix platforms)
+  const folByPlat = {};
+  for (const m of mets) {
+    if (m.followers_total === null || m.followers_total === undefined || m.followers_total === '') continue;
+    const total = Number(m.followers_total);
+    if (!Number.isFinite(total)) continue;
+    if (!folByPlat[m.platform]) folByPlat[m.platform] = [];
+    folByPlat[m.platform].push({ date: m.period_to, total });
+  }
+  let folStartSum = 0, folEndSum = 0, folPlatCount = 0;
+  let folFirstDate = null, folLastDate = null;
+  for (const snaps of Object.values(folByPlat)) {
+    snaps.sort((a, b) => a.date.localeCompare(b.date));
+    if (snaps.length >= 2 && snaps[0].date !== snaps[snaps.length - 1].date) {
+      folStartSum += snaps[0].total;
+      folEndSum += snaps[snaps.length - 1].total;
+      if (!folFirstDate || snaps[0].date < folFirstDate) folFirstDate = snaps[0].date;
+      if (!folLastDate || snaps[snaps.length - 1].date > folLastDate) folLastDate = snaps[snaps.length - 1].date;
+      folPlatCount++;
     }
+  }
+  let followerSummary = null;
+  if (folPlatCount > 0) {
+    followerSummary = {
+      beginning_followers: folStartSum,
+      beginning_date: folFirstDate,
+      ending_followers: folEndSum,
+      ending_date: folLastDate,
+      net_change: folEndSum - folStartSum,
+      platforms_compared: folPlatCount,
+    };
   }
 
   const report = {
@@ -1066,23 +1231,35 @@ async function getSocialFollowerCount(ctx, args) {
   if (!res.client) throw fail('Client not found in the CRM.');
   const c = res.client;
   const [folR, accR] = await Promise.all([
-    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&followers_total=not.is.null&select=platform,period_to,followers_total,new_followers&order=period_to.desc&limit=30`, ctx.token),
+    userRest('GET', `/performance_metrics?client_id=eq.${enc(c.id)}&followers_total=not.is.null&select=platform,period_to,followers_total,new_followers&order=period_to.desc&limit=1000`, ctx.token),
     userRest('GET', `/social_accounts?client_id=eq.${enc(c.id)}&select=platform,handle,page_name,url,active`, ctx.token),
   ]);
   if (!folR.ok) throw fail('Could not read follower metrics: ' + errMsg(folR));
+  const accounts = accR.ok && Array.isArray(accR.data) ? accR.data : [];
+  const activeAccounts = accounts.filter(a => a.active !== false);
   const byPlatform = {};
   for (const row of (Array.isArray(folR.data) ? folR.data : [])) {
     if (!(row.platform in byPlatform)) {
-      byPlatform[row.platform] = { followers_total: Number(row.followers_total), last_updated: row.period_to };
+      byPlatform[row.platform] = {
+        followers_total: Number(row.followers_total),
+        last_updated: row.period_to,
+      };
     }
   }
-  const total = Object.values(byPlatform).reduce((s, x) => s + x.followers_total, 0);
+  const allPlatforms = [...new Set([...(Array.isArray(c.platforms) ? c.platforms : []), ...activeAccounts.map(a => a.platform)])];
+  const missingPlatforms = allPlatforms.filter(p => !(p in byPlatform));
+  const entries = Object.values(byPlatform);
+  const total = entries.reduce((s, x) => s + x.followers_total, 0);
+  const dates = entries.map(x => x.last_updated).filter(Boolean).sort();
   return {
+    data_source: 'Internal CRM database',
     client: { id: c.id, name: c.name, platforms: c.platforms },
-    social_accounts: accR.ok && Array.isArray(accR.data) ? accR.data : [],
+    social_accounts: activeAccounts,
     followers_by_platform: byPlatform,
-    total_followers: Object.keys(byPlatform).length ? total : null,
-    has_recorded_followers: Object.keys(byPlatform).length > 0,
+    missing_platforms: missingPlatforms,
+    total_followers: entries.length ? total : null,
+    latest_record_date: dates.length ? dates[dates.length - 1] : null,
+    has_recorded_followers: entries.length > 0,
   };
 }
 
@@ -2019,6 +2196,7 @@ module.exports = {
   getClientProfile,
   getDailyReport,
   getFollowerHistory,
+  getFollowerReport,
   calculateFollowerGrowth,
   upsertDailyReport,
   getClientPerformance,
