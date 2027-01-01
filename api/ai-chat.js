@@ -7,6 +7,7 @@ const {
   aiEnv, send, readBody, verifyAdmin, checkRateLimit, clientIp, pktToday, safeError,
 } = require('./_supa');
 const { executeTool } = require('./_ai_tools');
+const { fuzzyScoreTextAgainstClient } = require('./_crm_service');
 const { runJarvisStep, saveJobCheckpoint, stripMarkdownForSpeech } = require('./_jarvis_runner');
 
 const MAX_HISTORY_TURNS = 6;
@@ -165,77 +166,44 @@ async function callGeminiWithReliability(apiKey, primaryModel, fallbackModel, pa
 }
 
 // Helper: match any real Supabase client mentioned anywhere inside a natural-language sentence
-// (handles "Mentors Global Institution" -> "Mentors Global Institute", possessives "'s", etc.)
+// using Levenshtein fuzzy token matching (handles speech-to-text variations like
+// "Metrol Global Institution" -> "Mentors Global Institution" and "Dr. Sajjad Haider" -> "Dr. Sajjad Haider Adv, PhD").
 async function findClientInSentence(message, ctx, history) {
   const res = await executeTool('get_clients', {}, ctx);
   const clients = (res && res.clients) || [];
   if (!clients.length) return { client: null, ambiguous: false, matches: [] };
-  const hay = String(message || '').toLowerCase().replace(/['’]s\b/g, ' ').replace(/[^a-z0-9\s]/g, ' ');
-  const stop = new Set([
-    'the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'pages', 'account', 'accounts',
-    'client', 'clients', 'daily', 'weekly', 'monthly', 'activity', 'report', 'reports', 'today',
-    'post', 'posts', 'reel', 'reels', 'followers', 'follower', 'subscribers', 'subscriber',
-    'check', 'how', 'many', 'add', 'save', 'one', 'two', 'three', 'published', 'jarvis',
-    'has', 'have', 'does', 'did', 'what', 'are', 'show', 'give', 'tell', 'find', 'search',
-    'last', 'this', 'next', 'year', 'month', 'week', 'gain', 'gained', 'lose', 'lost',
-    'growth', 'change', 'compare', 'comparison', 'between', 'beginning', 'start', 'end',
-    'latest', 'current', 'total', 'overall', 'history', 'historical', 'stats', 'statistics',
-    'profile', 'his', 'her', 'their', 'its', 'from', 'with', 'about', 'all', 'our', 'new',
-    'number', 'count', 'counts', 'data', 'record', 'records', 'during', 'over', 'into',
-  ]);
 
   const scoreAgainstText = (text) => {
-    const clean = String(text || '').toLowerCase().replace(/['’]s\b/g, ' ').replace(/[^a-z0-9\s]/g, ' ');
-    const list = [];
-    for (const c of clients) {
-      const fullName = c.name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
-      if (fullName && clean.includes(fullName)) {
-        list.push({ c, score: 100 + fullName.length });
-        continue;
-      }
-      const tokens = (c.name + ' ' + (c.company || ''))
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter(w => w.length >= 3 && !stop.has(w));
-      const uniqueTokens = [...new Set(tokens)];
-      let score = 0;
-      let hits = 0;
-      for (const t of uniqueTokens) {
-        if (clean.includes(t)) { score += 3; hits++; }
-        else if (t.length >= 5 && clean.includes(t.slice(0, 5))) { score += 2; hits++; }
-      }
-      if (hits > 0) list.push({ c, score, hits });
-    }
-    list.sort((a, b) => b.score - a.score);
-    return list;
+    return clients
+      .map(c => ({ c, ...fuzzyScoreTextAgainstClient(text, c) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score);
   };
 
-  let scored = scoreAgainstText(hay);
+  const scored = scoreAgainstText(message);
   if (!scored.length) {
     if (ctx.activeClientId) {
       const active = clients.find(c => c.id === ctx.activeClientId);
       if (active) return { client: active, ambiguous: false, matches: [active] };
     }
-    // Fallback: resolve pronoun follow-ups ("his", "her", "their") from recent conversation history
+    // Fallback: resolve pronoun follow-ups ("his", "her", "their", "this client") from recent conversation history
     if (Array.isArray(history) && history.length) {
       for (let i = history.length - 1; i >= Math.max(0, history.length - 4); i--) {
         const hText = history[i] && history[i].text ? String(history[i].text) : '';
         if (!hText) continue;
         const hScored = scoreAgainstText(hText);
-        if (hScored.length && (hScored.length === 1 || hScored[0].score > hScored[1].score)) {
+        if (hScored.length && (hScored.length === 1 || hScored[0].score >= hScored[1].score + 5)) {
           return { client: hScored[0].c, ambiguous: false, matches: [hScored[0].c] };
         }
       }
     }
     return { client: null, ambiguous: false, matches: [] };
   }
-  if (scored.length === 1 || scored[0].score > scored[1].score) {
+  if (scored.length === 1 || scored[0].score >= scored[1].score + 5) {
     return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
   }
-  const topScore = scored[0].score;
-  const tied = scored.filter(x => x.score === topScore).map(x => x.c);
-  return { client: null, ambiguous: true, matches: tied };
+  const close = scored.filter(x => scored[0].score - x.score < 5).map(x => x.c);
+  return { client: null, ambiguous: true, matches: close };
 }
 
 function formatSigned(n) {
@@ -284,20 +252,24 @@ function formatFollowerReportReply(rep) {
   for (const p of entries) {
     const pName = capPlat(p.platform);
     if (p.missing_records) {
-      lines.push(`- ${pName}: No records available for this period.`);
+      lines.push(`- ${pName}: Data unavailable for this period.`);
       continue;
     }
+    const glParts = [];
+    if (p.total_gained !== null && p.total_gained !== undefined) glParts.push(`Gained: ${p.total_gained.toLocaleString('en-US')}`);
+    if (p.total_lost !== null && p.total_lost !== undefined) glParts.push(`Lost: ${p.total_lost.toLocaleString('en-US')}`);
+    const glStr = glParts.length ? ` (${glParts.join(', ')})` : '';
     if (p.change_source === 'snapshots' && p.start_snapshot && p.end_snapshot) {
       const verb = p.change > 0 ? 'gained' : p.change < 0 ? 'lost' : 'no net change';
       const changeText = p.change === 0 ? '0 (unchanged)' : `${formatSigned(p.change)} (${verb} ${Math.abs(p.change).toLocaleString('en-US')})`;
       let note = '';
       if (p.exact_start_missing || p.exact_end_missing) {
-        note = ` [using closest available dates: ${p.start_snapshot.date} to ${p.end_snapshot.date}]`;
+        note = ` [actual dates: ${p.start_snapshot.date} to ${p.end_snapshot.date}]`;
       }
-      lines.push(`- ${pName}: ${p.start_snapshot.total.toLocaleString('en-US')} (${p.start_snapshot.date}) → ${p.end_snapshot.total.toLocaleString('en-US')} (${p.end_snapshot.date}) | Change: ${changeText}${note}`);
+      lines.push(`- ${pName}: ${p.start_snapshot.total.toLocaleString('en-US')} (${p.start_snapshot.date}) → ${p.end_snapshot.total.toLocaleString('en-US')} (${p.end_snapshot.date}) | Net: ${changeText}${glStr}${note}`);
     } else if (p.change_source === 'new_followers_sum') {
       const verb = p.change > 0 ? 'gained' : p.change < 0 ? 'lost' : 'no net change';
-      lines.push(`- ${pName}: Net change ${formatSigned(p.change)} (${verb} ${Math.abs(p.change).toLocaleString('en-US')}, calculated from recorded daily new follower entries; start/end total snapshots missing).`);
+      lines.push(`- ${pName}: Net ${formatSigned(p.change)} (${verb} ${Math.abs(p.change).toLocaleString('en-US')})${glStr} [from daily new-follower deltas; start/end total snapshots unavailable].`);
     } else if (p.only_single_snapshot && p.start_snapshot) {
       lines.push(`- ${pName}: Only one snapshot available (${p.start_snapshot.total.toLocaleString('en-US')} on ${p.start_snapshot.date}) — cannot calculate period growth/loss without a second record.`);
     }
@@ -309,12 +281,14 @@ function formatFollowerReportReply(rep) {
     const verb = total > 0 ? 'gained' : total < 0 ? 'lost' : 'had no net change in';
     const absStr = Math.abs(total).toLocaleString('en-US');
     const partialNote = rep.has_missing_data ? ' (based on platforms with available data)' : '';
-    headline = `Sir, between ${periodLabel}, ${name} ${verb} ${absStr} followers overall (${formatSigned(total)})${partialNote}.`;
-    if (rep.overall.start_total !== null && rep.overall.end_total !== null && rep.overall.platforms_with_start_and_end > 1) {
-      headline += ` Combined totals across ${rep.overall.platforms_with_start_and_end} comparable platforms: ${rep.overall.start_total.toLocaleString('en-US')} → ${rep.overall.end_total.toLocaleString('en-US')}.`;
+    const totalGained = rep.overall.total_gained || 0;
+    const totalLost = rep.overall.total_lost || 0;
+    headline = `Sir, between ${periodLabel}, ${name} ${verb} ${absStr} followers net (${formatSigned(total)}; Total gained: ${totalGained.toLocaleString('en-US')}, Total lost: ${totalLost.toLocaleString('en-US')})${partialNote}.`;
+    if (rep.overall.start_total !== null && rep.overall.end_total !== null && rep.overall.platforms_with_start_and_end > 0) {
+      headline += ` Starting → Ending total across ${rep.overall.platforms_with_start_and_end} comparable platform${rep.overall.platforms_with_start_and_end === 1 ? '' : 's'}: ${rep.overall.start_total.toLocaleString('en-US')} → ${rep.overall.end_total.toLocaleString('en-US')}.`;
     }
   } else {
-    headline = `Sir, ${name} has partial follower records between ${periodLabel}, but not enough paired snapshots or new-follower deltas to calculate a reliable growth/loss total.`;
+    headline = `Sir, ${name} has partial follower records between ${periodLabel}, but not enough paired snapshots or daily deltas to calculate a reliable growth/loss total.`;
   }
 
   const missingNotes = [];
@@ -331,6 +305,87 @@ function formatFollowerReportReply(rep) {
     'Platform-wise breakdown:',
     ...lines,
     ...(missingNotes.length ? ['', ...missingNotes] : []),
+    '',
+    `Data source: Internal CRM database (Asia/Karachi, ${periodLabel}).`,
+  ].join('\n');
+}
+
+function formatReelReportReply(rep) {
+  const name = rep.client.name;
+  const periodLabel = `${rep.from} to ${rep.to}`;
+  if (!rep.has_data) {
+    return `Sir, no reel upload records were found for ${name} between ${periodLabel} in the internal CRM database.\nData source: Internal CRM database (Asia/Karachi).`;
+  }
+  const lines = rep.reels.map(r => {
+    const pName = capPlat(r.platform);
+    const desc = r.description ? ` — "${r.description}"` : '';
+    const qtyNote = r.qty > 1 ? ` (${r.qty} reels)` : '';
+    let folStr = '';
+    if (r.match_type === 'exact_daily') {
+      folStr = ` | Day followers: ${formatSigned(r.day_followers_gained)}${r.shared_upload_day ? ' (shared upload day — not double-counted)' : ''}`;
+    } else if (r.match_type === 'period_only') {
+      folStr = ` | Follower data unavailable as daily (covered by period ${r.covering_period})`;
+    } else {
+      folStr = ' | Daily follower data unavailable';
+    }
+    return `- ${r.date} · ${pName}${qtyNote}${desc}${folStr}`;
+  });
+
+  const summaryParts = [
+    `Sir, ${name} uploaded ${rep.total_unique_reels} reel${rep.total_unique_reels === 1 ? '' : 's'} between ${periodLabel}.`,
+  ];
+  if (rep.total_reel_associated_followers !== null) {
+    summaryParts.push(`Total follower change on reel upload days (without double-counting shared days): ${formatSigned(rep.total_reel_associated_followers)} across ${rep.days_with_daily_follower_match} day${rep.days_with_daily_follower_match === 1 ? '' : 's'} with daily metrics.`);
+  } else {
+    summaryParts.push('Daily follower figures matching those reel upload dates are not available in performance_metrics.');
+  }
+  if (rep.best_reel) {
+    const bestDesc = rep.best_reel.description ? ` ("${rep.best_reel.description}")` : '';
+    if (rep.best_reel.day_followers_gained !== null) {
+      summaryParts.push(`Best-performing reel day: ${rep.best_reel.date} on ${capPlat(rep.best_reel.platform)}${bestDesc} with ${formatSigned(rep.best_reel.day_followers_gained)} followers.`);
+    } else if (rep.best_reel.day_views !== null) {
+      summaryParts.push(`Best-performing reel day by views: ${rep.best_reel.date} on ${capPlat(rep.best_reel.platform)}${bestDesc} with ${rep.best_reel.day_views.toLocaleString('en-US')} views.`);
+    }
+  }
+  const accountCompare = rep.account_overall_net_change !== null
+    ? `\nNote: Overall account net follower change for the same period was ${formatSigned(rep.account_overall_net_change)}. ${rep.attribution_note}`
+    : `\nNote: ${rep.attribution_note}`;
+
+  return [
+    summaryParts.join(' '),
+    '',
+    'Reels breakdown:',
+    ...lines,
+    accountCompare,
+    '',
+    `Data source: Internal CRM database (Asia/Karachi, ${periodLabel}).`,
+  ].join('\n');
+}
+
+function formatCombinedFollowerReportReply(rep) {
+  const periodLabel = `${rep.from} to ${rep.to}`;
+  if (!rep.has_data) {
+    return `Sir, no follower records were found across your clients between ${periodLabel} in the internal CRM database.\nData source: Internal CRM database (Asia/Karachi).`;
+  }
+  const ov = rep.combined || {};
+  const lines = (rep.clients || []).map(c => {
+    const cov = c.overall || {};
+    if (cov.net_change === null || cov.net_change === undefined) {
+      return `- ${c.client.name}: Insufficient data to calculate change.`;
+    }
+    const startEnd = (cov.start_total !== null && cov.end_total !== null)
+      ? ` (${cov.start_total.toLocaleString('en-US')} → ${cov.end_total.toLocaleString('en-US')})`
+      : '';
+    return `- ${c.client.name}: Net ${formatSigned(cov.net_change)} (Gained: ${(cov.total_gained || 0).toLocaleString('en-US')}, Lost: ${(cov.total_lost || 0).toLocaleString('en-US')})${startEnd}`;
+  });
+  const headline = ov.net_change !== null
+    ? `Sir, the combined follower growth across ${ov.clients_with_change} client${ov.clients_with_change === 1 ? '' : 's'} between ${periodLabel} is ${formatSigned(ov.net_change)} net (Total gained: ${(ov.total_gained || 0).toLocaleString('en-US')}, Total lost: ${(ov.total_lost || 0).toLocaleString('en-US')}).`
+    : `Sir, partial follower records exist between ${periodLabel}, but not enough comparable data to calculate a combined total.`;
+  return [
+    headline,
+    '',
+    'Client-wise breakdown:',
+    ...lines,
     '',
     `Data source: Internal CRM database (Asia/Karachi, ${periodLabel}).`,
   ].join('\n');
@@ -671,6 +726,75 @@ async function tryFastCrmPath(message, ctx, history) {
         notification: { title: 'Daily activity saved & verified, Sir.', kind: 'ok' },
       };
     }
+  }
+
+  // 2a-0) Combined multi-client follower growth query (zero Gemini, zero background job!)
+  // Matches: "Show me the combined follower growth of both clients during 2026."
+  const isCombinedFollowerQuery = /\b(followers?|subscribers?)\b/i.test(q)
+    && /\b(both\s+clients|all\s+clients|combined\s+follower)\b/i.test(q)
+    && !/\b(add|save|update|record|set)\b/i.test(q);
+  if (isCombinedFollowerQuery) {
+    const range = resolveFollowerDateRange(q);
+    const rep = await executeTool('get_combined_follower_report', {
+      ...(range.year ? { year: range.year } : { period: range.period }),
+    }, ctx);
+    const reply = formatCombinedFollowerReportReply(rep);
+    return {
+      reply,
+      toolCalls: [{ name: 'get_combined_follower_report', ok: true }],
+      task: {
+        taskId: crypto.randomUUID(),
+        description: `Combined follower growth across all clients (${rep.from} to ${rep.to})`,
+        status: 'COMPLETED',
+        recordsAffected: rep.total_clients || 0,
+        completedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  // 2a-1) Direct reel upload & reel follower-attribution query (zero Gemini, zero background job!)
+  // Matches:
+  //   "Show me all reels uploaded by Dr. Sajjad Haider during 2026."
+  //   "How many followers were gained on each reel?"
+  //   "Which reel performed best?"
+  const isReelReadQuery = /\breels?\b/i.test(q)
+    && /\b(show|list|all|how\s+many|which|dates?|followers?|gained|best|performed|performing|report|uploaded|upload|growth)\b/i.test(q)
+    && !/\b(add|save|record|log|create|publish|published|posted|delete|remove)\b/i.test(q);
+  if (isReelReadQuery) {
+    const matched = await findClientInSentence(message, ctx, history);
+    if (matched.ambiguous) {
+      return {
+        reply: `Sir, multiple clients matched: ${matched.matches.map(m => m.name).join(', ')}. Which one did you mean?`,
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
+    if (!matched.client) {
+      return {
+        reply: 'Which client would you like me to check reel uploads for, Sir?',
+        toolCalls: [{ name: 'get_clients', ok: true }],
+      };
+    }
+    const hasExplicitRange = /\b(20\d{2}|last\s+year|previous\s+year|this\s+year|last\s+month|this\s+month|last\s+week|this\s+week|all[\s-]*time)\b/i.test(q);
+    const range = hasExplicitRange ? resolveFollowerDateRange(q) : { period: 'all_time' };
+    const platform = detectPlatformInSentence(q);
+    const rep = await executeTool('get_reel_report', {
+      client_id: matched.client.id,
+      ...(range.year ? { year: range.year } : { period: range.period }),
+      ...(platform ? { platform } : {}),
+    }, ctx);
+    const reply = formatReelReportReply(rep);
+    return {
+      reply,
+      toolCalls: [{ name: 'get_reel_report', ok: true }],
+      activeClient: { id: rep.client.id, name: rep.client.name },
+      task: {
+        taskId: crypto.randomUUID(),
+        description: `Reel report for ${rep.client.name} (${rep.from} to ${rep.to})`,
+        status: 'COMPLETED',
+        recordsAffected: rep.total_reel_rows || 0,
+        completedAt: new Date().toISOString(),
+      },
+    };
   }
 
   // 2a) Direct historical follower growth / loss / comparison query (zero Gemini, zero background job!)

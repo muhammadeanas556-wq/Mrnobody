@@ -17,6 +17,8 @@ const TOOL_HANDLERS = {
   get_daily_report: (args, ctx) => crm.getDailyReport(ctx, args),
   get_follower_history: (args, ctx) => crm.getFollowerHistory(ctx, args),
   get_follower_report: (args, ctx) => crm.getFollowerReport(ctx, args),
+  get_reel_report: (args, ctx) => crm.getReelReport(ctx, args),
+  get_combined_follower_report: (args, ctx) => crm.getCombinedFollowerReport(ctx, args),
   create_daily_report: (args, ctx) => crm.upsertDailyReport(ctx, args, 'create'),
   update_daily_report: (args, ctx) => crm.upsertDailyReport(ctx, args, 'update'),
   calculate_follower_growth: (args, ctx) => crm.calculateFollowerGrowth(ctx, args),
@@ -104,7 +106,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'get_follower_report',
-    description: 'Calculate platform-wise and overall follower growth or loss for a client over a year or custom date range using real CRM records only. Clearly reports missing platforms/snapshots instead of guessing.',
+    description: 'Calculate platform-wise and overall follower growth or loss (starting count, ending count, total gained, total lost, net change) for a client over a year or custom date range using real CRM records only. Clearly reports missing platforms/snapshots instead of guessing.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -115,6 +117,35 @@ const TOOL_DECLARATIONS = [
         period: { type: 'STRING', description: 'year, month, last_month, week, last_week, all_time.' },
         from: { type: 'STRING', description: 'Optional YYYY-MM-DD start date.' },
         to: { type: 'STRING', description: 'Optional YYYY-MM-DD end date.' },
+      },
+    },
+  },
+  {
+    name: 'get_reel_report',
+    description: 'Retrieve reel upload records (count, dates, platforms, descriptions, URLs) for a client and join them with exact daily performance_metrics follower changes without double-counting shared days or confusing account growth with reel-attributed growth.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        client_id: { type: 'STRING' },
+        client_name: { type: 'STRING' },
+        platform: { type: 'STRING' },
+        year: { type: 'STRING', description: 'Optional 4-digit year (e.g. 2026).' },
+        period: { type: 'STRING' },
+        from: { type: 'STRING' },
+        to: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'get_combined_follower_report',
+    description: 'Calculate combined follower growth/loss across all clients in the CRM over a year or custom date range with per-client breakdowns and no double-counting.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        year: { type: 'STRING', description: 'Optional 4-digit year (e.g. 2026).' },
+        period: { type: 'STRING' },
+        from: { type: 'STRING' },
+        to: { type: 'STRING' },
       },
     },
   },

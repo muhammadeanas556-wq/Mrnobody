@@ -197,6 +197,95 @@ async function fetchClients(token) {
   return Array.isArray(r.data) ? r.data : [];
 }
 
+function levenshtein(a, b) {
+  const s = String(a || '');
+  const t = String(b || '');
+  if (s === t) return 0;
+  if (!s.length) return t.length;
+  if (!t.length) return s.length;
+  const v0 = new Array(t.length + 1);
+  const v1 = new Array(t.length + 1);
+  for (let i = 0; i <= t.length; i++) v0[i] = i;
+  for (let i = 0; i < s.length; i++) {
+    v1[0] = i + 1;
+    for (let j = 0; j < t.length; j++) {
+      const cost = s[i] === t[j] ? 0 : 1;
+      v1[j + 1] = Math.min(v1[j] + 1, v0[j + 1] + 1, v0[j] + cost);
+    }
+    for (let j = 0; j <= t.length; j++) v0[j] = v1[j];
+  }
+  return v0[t.length];
+}
+
+const CLIENT_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'adv', 'phd', 'page', 'pages',
+  'account', 'accounts', 'client', 'clients', 'daily', 'weekly', 'monthly', 'activity',
+  'report', 'reports', 'today', 'post', 'posts', 'reel', 'reels', 'uploaded', 'upload',
+  'followers', 'follower', 'subscribers', 'subscriber', 'check', 'how', 'many', 'add',
+  'save', 'one', 'two', 'three', 'published', 'jarvis', 'has', 'have', 'does', 'did',
+  'what', 'are', 'show', 'give', 'tell', 'find', 'search', 'last', 'this', 'next',
+  'year', 'month', 'week', 'gain', 'gained', 'lose', 'lost', 'loss', 'growth', 'change',
+  'compare', 'comparison', 'between', 'beginning', 'start', 'end', 'latest', 'current',
+  'total', 'overall', 'history', 'historical', 'stats', 'statistics', 'profile', 'his',
+  'her', 'their', 'its', 'from', 'with', 'about', 'all', 'our', 'new', 'number', 'count',
+  'counts', 'data', 'record', 'records', 'during', 'over', 'into', 'both', 'combined',
+  'each', 'best', 'performed', 'performing', 'dates', 'date', 'which', 'were', 'was',
+]);
+
+function normalizeTokens(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/['’]s\b/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 2 && !CLIENT_STOP_WORDS.has(w));
+}
+
+function tokenMatchScore(clientToken, queryTokens) {
+  let best = 0;
+  for (const qt of queryTokens) {
+    if (qt === clientToken) return 10;
+    if (clientToken.length >= 4 && qt.length >= 4) {
+      if (clientToken.startsWith(qt) || qt.startsWith(clientToken)) {
+        best = Math.max(best, 8);
+        continue;
+      }
+      const maxLen = Math.max(clientToken.length, qt.length);
+      const dist = levenshtein(clientToken, qt);
+      const sim = 1 - dist / maxLen;
+      // Handles normal speech-to-text errors like "metrol" -> "mentors", "sajad" -> "sajjad", "hyder" -> "haider", "institute" -> "institution"
+      if (dist <= 1 && maxLen >= 4) best = Math.max(best, 8);
+      else if (dist <= 2 && maxLen >= 6) best = Math.max(best, 7);
+      else if (sim >= 0.65 && maxLen >= 5) best = Math.max(best, 6);
+    }
+  }
+  return best;
+}
+
+function fuzzyScoreTextAgainstClient(text, client) {
+  const cleanText = String(text || '').toLowerCase().replace(/['’]s\b/g, ' ').replace(/[^a-z0-9\s]/g, ' ').trim();
+  const fullName = String(client.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (fullName && cleanText.includes(fullName)) {
+    return { score: 200 + fullName.length, hits: 99, totalTokens: 1 };
+  }
+  const clientTokens = [...new Set(normalizeTokens(client.name + ' ' + (client.company || '')))];
+  const queryTokens = normalizeTokens(cleanText);
+  if (!clientTokens.length || !queryTokens.length) return { score: 0, hits: 0, totalTokens: clientTokens.length };
+
+  let score = 0;
+  let hits = 0;
+  for (const ct of clientTokens) {
+    if (ct.length < 3) continue;
+    const s = tokenMatchScore(ct, queryTokens);
+    if (s > 0) { score += s; hits++; }
+  }
+  // Require at least 2 matching tokens for multi-word names OR 1 strong match (>=7) for distinctive single token
+  const ratio = clientTokens.length ? hits / clientTokens.length : 0;
+  if (hits === 0) return { score: 0, hits: 0, totalTokens: clientTokens.length };
+  if (hits === 1 && score < 8 && clientTokens.length >= 3) return { score: 0, hits: 0, totalTokens: clientTokens.length };
+  return { score: score + Math.round(ratio * 10), hits, totalTokens: clientTokens.length };
+}
+
 async function resolveClient(token, clientId, clientName) {
   if (clientId) {
     if (!ID_RE.test(String(clientId))) throw fail('Invalid client ID.');
@@ -217,24 +306,17 @@ async function resolveClient(token, clientId, clientName) {
   if (partial.length > 1) {
     return { client: null, ambiguous: true, matches: partial.map(c => ({ id: c.id, name: c.name, company: c.company || '', platforms: c.platforms })) };
   }
-  const words = q.split(/\s+/).filter(w => w.length >= 2 && !['the', 'and', 'for', 'inc', 'ltd', 'pvt', 'llc', 'page', 'account', 'aur', 'dono', 'ke', 'ka', 'ki', 'hain', 'hai', 'thay', 'tha', 'month', 'followers'].includes(w));
-  if (words.length) {
-    const scored = all.map(c => {
-      const hay = (c.name + ' ' + (c.company || '')).toLowerCase();
-      let score = 0;
-      for (const w of words) {
-        if (hay.includes(w)) score += 2;
-        else if (w.length >= 5 && hay.includes(w.slice(0, 5))) score += 1;
-      }
-      return { c, score };
-    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
-    if (scored.length === 1) return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
-    if (scored.length > 1 && scored[0].score > scored[1].score) {
-      return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
-    }
-    if (scored.length > 1) {
-      return { client: null, ambiguous: true, matches: scored.map(x => ({ id: x.c.id, name: x.c.name, company: x.c.company || '', platforms: x.c.platforms })) };
-    }
+  const scored = all
+    .map(c => ({ c, ...fuzzyScoreTextAgainstClient(q, c) }))
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  if (scored.length === 1) return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+  if (scored.length > 1 && scored[0].score >= scored[1].score + 5) {
+    return { client: scored[0].c, ambiguous: false, matches: [scored[0].c] };
+  }
+  if (scored.length > 1) {
+    const close = scored.filter(x => scored[0].score - x.score < 5).map(x => ({ id: x.c.id, name: x.c.name, company: x.c.company || '', platforms: x.c.platforms }));
+    return { client: null, ambiguous: true, matches: close };
   }
   return { client: null, ambiguous: false, matches: [] };
 }
@@ -448,6 +530,8 @@ async function getFollowerReport(ctx, args) {
   let overallStartTotal = 0;
   let overallEndTotal = 0;
   let overallChange = 0;
+  let overallGained = 0;
+  let overallLost = 0;
   let platformsWithStartAndEnd = 0;
   let platformsWithChange = 0;
   const missingPlatforms = [];
@@ -461,20 +545,31 @@ async function getFollowerReport(ctx, args) {
       .filter(r => r.followers_total !== null && r.followers_total !== undefined && r.followers_total !== '')
       .map(r => ({ date: r.period_to, total: Number(r.followers_total) }))
       .filter(s => Number.isFinite(s.total));
+    // Deduplicate snapshots by date (keep last record for the same date)
+    const snapByDate = new Map();
+    for (const s of snapshots) snapByDate.set(s.date, s.total);
+    const uniqueSnapshots = [...snapByDate.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, total]) => ({ date, total }));
+
     const deltaRows = pRows
       .filter(r => r.new_followers !== null && r.new_followers !== undefined && r.new_followers !== '')
-      .map(r => ({ from: r.period_from, to: r.period_to, delta: Number(r.new_followers) }))
+      .map(r => ({ from: r.period_from, to: r.period_to, kind: r.kind, delta: Number(r.new_followers) }))
       .filter(d => Number.isFinite(d.delta));
     const hasDeltaSum = deltaRows.length > 0;
-    const netNewFollowers = hasDeltaSum ? deltaRows.reduce((s, d) => s + d.delta, 0) : null;
+    const deltaGained = hasDeltaSum ? deltaRows.filter(d => d.delta > 0).reduce((s, d) => s + d.delta, 0) : null;
+    const deltaLost = hasDeltaSum ? deltaRows.filter(d => d.delta < 0).reduce((s, d) => s + Math.abs(d.delta), 0) : null;
+    const netNewFollowers = hasDeltaSum ? (deltaGained - deltaLost) : null;
 
-    if (!snapshots.length && !hasDeltaSum) {
+    if (!uniqueSnapshots.length && !hasDeltaSum) {
       missingPlatforms.push(plat);
       byPlatform[plat] = {
         platform: plat,
         records_count: 0,
         start_snapshot: null,
         end_snapshot: null,
+        total_gained: null,
+        total_lost: null,
         change: null,
         change_source: null,
         missing_records: true,
@@ -482,26 +577,51 @@ async function getFollowerReport(ctx, args) {
       continue;
     }
 
-    const startSnap = snapshots.length ? snapshots[0] : null;
-    const endSnap = snapshots.length ? snapshots[snapshots.length - 1] : null;
+    const startSnap = uniqueSnapshots.length ? uniqueSnapshots[0] : null;
+    const endSnap = uniqueSnapshots.length ? uniqueSnapshots[uniqueSnapshots.length - 1] : null;
     const hasDistinctSnapshots = Boolean(startSnap && endSnap && startSnap.date !== endSnap.date);
     const snapshotChange = hasDistinctSnapshots ? (endSnap.total - startSnap.total) : null;
 
+    // Calculate gains & losses strictly from ONE authoritative source (never add deltas to snapshots!)
+    let snapGained = 0;
+    let snapLost = 0;
+    if (hasDistinctSnapshots) {
+      for (let i = 1; i < uniqueSnapshots.length; i++) {
+        const diff = uniqueSnapshots[i].total - uniqueSnapshots[i - 1].total;
+        if (diff > 0) snapGained += diff;
+        else if (diff < 0) snapLost += Math.abs(diff);
+      }
+    }
+
     let change = null;
+    let totalGained = null;
+    let totalLost = null;
     let changeSource = null;
     if (snapshotChange !== null) {
       change = snapshotChange;
       changeSource = 'snapshots';
+      // Prefer daily delta breakdown for gross gained/lost ONLY when deltas agree with snapshot net change
+      if (hasDeltaSum && netNewFollowers === snapshotChange) {
+        totalGained = deltaGained;
+        totalLost = deltaLost;
+      } else {
+        totalGained = snapGained;
+        totalLost = snapLost;
+      }
       overallStartTotal += startSnap.total;
       overallEndTotal += endSnap.total;
       platformsWithStartAndEnd++;
     } else if (hasDeltaSum) {
       change = netNewFollowers;
+      totalGained = deltaGained;
+      totalLost = deltaLost;
       changeSource = 'new_followers_sum';
     }
 
     if (change !== null) {
       overallChange += change;
+      overallGained += totalGained || 0;
+      overallLost += totalLost || 0;
       platformsWithChange++;
     } else {
       incompletePlatforms.push(plat);
@@ -510,16 +630,18 @@ async function getFollowerReport(ctx, args) {
     byPlatform[plat] = {
       platform: plat,
       records_count: pRows.length,
-      snapshot_count: snapshots.length,
+      snapshot_count: uniqueSnapshots.length,
       start_snapshot: startSnap,
       end_snapshot: endSnap,
       snapshot_change: snapshotChange,
       net_new_followers: netNewFollowers,
+      total_gained: totalGained,
+      total_lost: totalLost,
       change,
       change_source: changeSource,
       exact_start_missing: Boolean(startSnap && startSnap.date > from),
       exact_end_missing: Boolean(endSnap && endSnap.date < to),
-      only_single_snapshot: Boolean(snapshots.length === 1 || (snapshots.length > 1 && !hasDistinctSnapshots)),
+      only_single_snapshot: Boolean(uniqueSnapshots.length === 1),
       missing_records: false,
     };
   }
@@ -541,6 +663,8 @@ async function getFollowerReport(ctx, args) {
       platforms_with_start_and_end: platformsWithStartAndEnd,
       start_total: platformsWithStartAndEnd > 0 ? overallStartTotal : null,
       end_total: platformsWithStartAndEnd > 0 ? overallEndTotal : null,
+      total_gained: platformsWithChange > 0 ? overallGained : null,
+      total_lost: platformsWithChange > 0 ? overallLost : null,
       net_change: platformsWithChange > 0 ? overallChange : null,
       is_complete: missingPlatforms.length === 0 && incompletePlatforms.length === 0 && platformsWithChange > 0,
     },
@@ -548,6 +672,205 @@ async function getFollowerReport(ctx, args) {
     incomplete_platforms: incompletePlatforms,
     has_data: rows.length > 0,
     has_missing_data: missingPlatforms.length > 0 || incompletePlatforms.length > 0,
+  };
+}
+
+async function getReelReport(ctx, args) {
+  const res = await resolveClient(ctx.token, args.client_id || ctx.activeClientId, args.client_name);
+  if (res.ambiguous) return { ambiguous: true, matches: res.matches };
+  if (!res.client) throw fail('Client not found. Specify which client.');
+  const c = res.client;
+
+  let from = args.from || null;
+  let to = args.to || null;
+  let label = '';
+  if (from && to) {
+    if (!isValidDate(from) || !isValidDate(to)) throw fail('Invalid date range. Use YYYY-MM-DD format.');
+    if (to < from) throw fail('End date must be on or after start date.');
+    label = `${from} to ${to}`;
+  } else if (args.year && /^\d{4}$/.test(String(args.year))) {
+    const y = String(args.year);
+    from = `${y}-01-01`;
+    to = `${y}-12-31`;
+    label = `Year ${y} (${from} to ${to})`;
+  } else if (args.period) {
+    const p = resolvePeriod(args.period, args.date, args.month, args.from, args.to);
+    from = p.from;
+    to = p.to;
+    label = p.label;
+  } else {
+    from = '2020-01-01';
+    to = pktToday();
+    label = 'All recorded history';
+  }
+
+  const platFilter = args.platform ? `&platform=eq.${enc(pickPlatform(c, args.platform))}` : '';
+  const [reelsR, metsR, accountFol] = await Promise.all([
+    userRest(
+      'GET',
+      `/daily_activities?client_id=eq.${enc(c.id)}&type=eq.reel${platFilter}&date=gte.${from}&date=lte.${to}&select=id,client_id,platform,date,type,qty,description,url,group_id,created_at&order=date.asc&limit=1000`,
+      ctx.token
+    ),
+    userRest(
+      'GET',
+      `/performance_metrics?client_id=eq.${enc(c.id)}${platFilter}&period_to=gte.${from}&period_from=lte.${to}&select=id,platform,kind,period_from,period_to,new_followers,followers_total,views,reach,likes,comments,shares&order=period_to.asc&limit=2000`,
+      ctx.token
+    ),
+    getFollowerReport(ctx, { client_id: c.id, from, to, ...(args.platform ? { platform: args.platform } : {}) }),
+  ]);
+  if (!reelsR.ok) throw fail('Could not fetch reel records: ' + errMsg(reelsR));
+
+  const rawReels = Array.isArray(reelsR.data) ? reelsR.data : [];
+  const mets = metsR.ok && Array.isArray(metsR.data) ? metsR.data : [];
+
+  // Count unique reels matching frontend summarizeActivities group_id logic
+  const uniqueGroups = new Set();
+  let totalUniqueReels = 0;
+  for (const r of rawReels) {
+    if (r.group_id) {
+      if (uniqueGroups.has(r.group_id)) continue;
+      uniqueGroups.add(r.group_id);
+    }
+    totalUniqueReels += Number(r.qty) || 0;
+  }
+
+  // Count how many reel rows share the same (platform, date) to prevent double-counting daily follower gains
+  const dayPlatCount = {};
+  for (const r of rawReels) {
+    const k = `${r.platform}|${r.date}`;
+    dayPlatCount[k] = (dayPlatCount[k] || 0) + (Number(r.qty) || 1);
+  }
+
+  const countedDayPlats = new Set();
+  let totalAssociatedFollowers = 0;
+  let daysWithDailyFollowerMatch = 0;
+  let bestReel = null;
+
+  const reels = rawReels.map(r => {
+    const key = `${r.platform}|${r.date}`;
+    const exactDaily = mets.find(m => m.kind === 'daily' && m.platform === r.platform && m.period_from === r.date && m.period_to === r.date) || null;
+    const periodCover = !exactDaily
+      ? (mets.find(m => m.platform === r.platform && m.period_from <= r.date && m.period_to >= r.date) || null)
+      : null;
+    const sharedWithMultipleReels = dayPlatCount[key] > 1;
+    const dailyFollowersGained = (exactDaily && exactDaily.new_followers !== null && exactDaily.new_followers !== undefined)
+      ? Number(exactDaily.new_followers)
+      : null;
+    const views = (exactDaily && exactDaily.views !== null && exactDaily.views !== undefined)
+      ? Number(exactDaily.views)
+      : null;
+
+    if (dailyFollowersGained !== null && !countedDayPlats.has(key)) {
+      totalAssociatedFollowers += dailyFollowersGained;
+      daysWithDailyFollowerMatch++;
+      countedDayPlats.add(key);
+    }
+
+    const entry = {
+      id: r.id,
+      date: r.date,
+      platform: r.platform,
+      qty: Number(r.qty) || 1,
+      description: r.description || '',
+      url: r.url || '',
+      group_id: r.group_id || null,
+      match_type: exactDaily ? (dailyFollowersGained !== null ? 'exact_daily' : 'daily_no_followers') : (periodCover ? 'period_only' : 'no_metric'),
+      day_followers_gained: dailyFollowersGained,
+      day_views: views,
+      shared_upload_day: sharedWithMultipleReels,
+      ...(periodCover ? { covering_period: `${periodCover.period_from} to ${periodCover.period_to}` } : {}),
+    };
+
+    if (dailyFollowersGained !== null) {
+      if (!bestReel || dailyFollowersGained > bestReel.day_followers_gained
+        || (dailyFollowersGained === bestReel.day_followers_gained && (views || 0) > (bestReel.day_views || 0))) {
+        bestReel = entry;
+      }
+    } else if (!bestReel && views !== null) {
+      bestReel = entry;
+    }
+
+    return entry;
+  });
+
+  return {
+    data_source: 'Internal CRM database',
+    timezone: 'Asia/Karachi',
+    client: { id: c.id, name: c.name, platforms: c.platforms || [] },
+    period_label: label,
+    from,
+    to,
+    total_unique_reels: totalUniqueReels,
+    total_reel_rows: rawReels.length,
+    reels,
+    days_with_daily_follower_match: daysWithDailyFollowerMatch,
+    total_reel_associated_followers: daysWithDailyFollowerMatch > 0 ? totalAssociatedFollowers : null,
+    best_reel: bestReel,
+    account_overall_net_change: accountFol && accountFol.overall ? accountFol.overall.net_change : null,
+    attribution_note: 'Daily follower changes from performance_metrics reflect all activity on that platform/date and are not double-counted when multiple reels share the same day.',
+    has_data: rawReels.length > 0,
+  };
+}
+
+async function getCombinedFollowerReport(ctx, args) {
+  const allClients = await fetchClients(ctx.token);
+  if (!allClients.length) {
+    return {
+      data_source: 'Internal CRM database',
+      clients: [],
+      combined: { total_gained: null, total_lost: null, net_change: null, start_total: null, end_total: null },
+      has_data: false,
+    };
+  }
+  const year = args.year && /^\d{4}$/.test(String(args.year)) ? String(args.year) : null;
+  const reports = await Promise.all(
+    allClients.map(c => getFollowerReport(ctx, {
+      client_id: c.id,
+      ...(year ? { year } : (args.from && args.to ? { from: args.from, to: args.to } : { period: args.period || 'year' })),
+    }))
+  );
+
+  let combinedStart = 0;
+  let combinedEnd = 0;
+  let combinedGained = 0;
+  let combinedLost = 0;
+  let combinedNet = 0;
+  let clientsWithChange = 0;
+  let clientsWithSnapshots = 0;
+
+  for (const r of reports) {
+    const ov = r.overall || {};
+    if (ov.net_change !== null && ov.net_change !== undefined) {
+      combinedNet += ov.net_change;
+      combinedGained += ov.total_gained || 0;
+      combinedLost += ov.total_lost || 0;
+      clientsWithChange++;
+    }
+    if (ov.start_total !== null && ov.end_total !== null) {
+      combinedStart += ov.start_total;
+      combinedEnd += ov.end_total;
+      clientsWithSnapshots++;
+    }
+  }
+
+  return {
+    data_source: 'Internal CRM database',
+    timezone: 'Asia/Karachi',
+    from: reports[0].from,
+    to: reports[0].to,
+    period_label: reports[0].period_label,
+    total_clients: allClients.length,
+    clients: reports,
+    combined: {
+      clients_with_change: clientsWithChange,
+      clients_with_snapshots: clientsWithSnapshots,
+      start_total: clientsWithSnapshots > 0 ? combinedStart : null,
+      end_total: clientsWithSnapshots > 0 ? combinedEnd : null,
+      total_gained: clientsWithChange > 0 ? combinedGained : null,
+      total_lost: clientsWithChange > 0 ? combinedLost : null,
+      net_change: clientsWithChange > 0 ? combinedNet : null,
+    },
+    has_data: reports.some(r => r.has_data),
   };
 }
 
@@ -2187,6 +2510,7 @@ async function updateClientPlatformsAndFollowers(ctx, args) {
 
 module.exports = {
   fail,
+  fuzzyScoreTextAgainstClient,
   summarizeActivities,
   summarizeMetrics,
   resolvePeriod,
@@ -2197,6 +2521,8 @@ module.exports = {
   getDailyReport,
   getFollowerHistory,
   getFollowerReport,
+  getReelReport,
+  getCombinedFollowerReport,
   calculateFollowerGrowth,
   upsertDailyReport,
   getClientPerformance,
